@@ -532,4 +532,72 @@ class WifiGameServer(private val assets: AssetManager, private val port: Int = 3
             "dodge" -> p.jetId?.let { jid -> val j = jets.firstOrNull { it.id == jid }; if (j != null && j.pilotId == p.id && j.dodgeCd <= 0) { j.dodgeTimer = 22; j.dodgeCd = 75; j.speed = 15.5 } }
             "interact" -> {
                 if (p.operatingLauncher) { p.operatingLauncher = false; teams[p.team]!!.launcherOp = null; return }
-                p.jetId?.let { jid -> jets.firstOrNull { it.
+                p.jetId?.let { jid -> jets.firstOrNull { it.id == jid }?.let { ejectPlayer(p, it, true) }; return }
+                for (j in jets) {
+                    if (!j.alive || j.team != p.team) continue
+                    if (sqrt((p.x - j.x).pow(2) + (p.y - j.y).pow(2) + (p.z - j.z).pow(2)) < 68.0) {
+                        if (j.pilotId == null) {
+                            j.pilotId = p.id; p.jetId = j.id; p.parachute = false; p.inWater = false
+                            if (p.zookWindow > 0) { killfeed.add(0, Feed("🔥 3D RENDEZOOK BY ${p.name}!", "#ffd166")); teams[p.team]!!.budget += 300; p.zookWindow = 0 }
+                            return
+                        } else if (j.passengerId == null) { j.passengerId = p.id; p.jetId = j.id; p.parachute = false; p.inWater = false; return }
+                    }
+                }
+                val t = teams[p.team]!!
+                if (t.launcherOp == null && hypot(p.x - t.launcherX, p.z - t.launcherZ) < 60.0) { t.launcherOp = p.id; p.operatingLauncher = true }
+            }
+            "buy_upgrade" -> {
+                val t = teams[p.team]!!; val costs = mapOf("armor" to 300, "flak" to 400, "ciws" to 450, "repair" to 350)
+                val cost = costs[up] ?: return; if (t.budget < cost) return
+                when (up) {
+                    "armor" -> if (t.armorLv < 3) { t.budget -= cost; t.armorLv++; t.hqMaxHp += 400; t.hqHp += 400 }
+                    "flak" -> if (t.flakLv < 2) { t.budget -= cost; t.flakLv++ }
+                    "ciws" -> if (t.ciwsLv < 2) { t.budget -= cost; t.ciwsLv++ }
+                    "repair" -> if (t.repairLv < 2) { t.budget -= cost; t.repairLv++ }
+                }
+            }
+        }
+    }
+
+    private fun handleLauncher(pid: String, mode: String, yaw: Double, pitch: Double) {
+        val p = players[pid] ?: return; if (!p.alive || !p.operatingLauncher || winner != null) return
+        val t = teams[p.team]!!; if (t.launcherCd > 0) return
+        val lx = t.launcherX; val ly = FLOOR_HEIGHT + 16.0; val lz = t.launcherZ
+        if (mode == "sam") {
+            t.launcherCd = 90
+            val dx = cos(yaw) * cos(pitch); val dy = sin(pitch); val dz = sin(yaw) * cos(pitch)
+            projectiles.add(Proj("sam", p.team, p.id, lx, ly, lz, dx * 14, dy * 14, dz * 14, 95, 0, 190))
+        } else {
+            t.launcherCd = 220
+            val ehq = teams[if (p.team == "red") "blue" else "red"]!!
+            val dx = ehq.hqX - lx; val dz = ehq.hqZ - lz; val dist = max(1.0, hypot(dx, dz)); val spd = 12.5
+            projectiles.add(Proj("cruise", p.team, p.id, lx, ly, lz, (dx/dist)*spd, 0.5 * 0.11 * (dist / spd), (dz/dist)*spd, 350, 350, 320))
+        }
+    }
+
+    private fun readHttpLine(input: DataInputStream): String? {
+        val sb = StringBuilder()
+        while (true) { val b = input.read(); if (b == -1) return null; if (b == '\n'.code) break; if (b != '\r'.code) sb.append(b.toChar()) }
+        return sb.toString()
+    }
+    private fun readWsFrame(input: DataInputStream): String? {
+        val b1 = input.read(); if (b1 == -1) return null; val b2 = input.read(); if (b2 == -1) return null; if ((b1 and 0x0F) == 8) return null
+        val masked = (b2 and 0x80) != 0; var len = (b2 and 0x7F).toLong()
+        if (len == 126L) len = input.readUnsignedShort().toLong() else if (len == 127L) len = input.readLong()
+        val mask = ByteArray(4); if (masked) input.readFully(mask)
+        val payload = ByteArray(len.toInt()); input.readFully(payload)
+        if (masked) for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+        return String(payload, Charsets.UTF_8)
+    }
+    inner class ClientConn(private val sock: Socket, private val out: OutputStream) {
+        @Synchronized fun sendText(text: String) {
+            try {
+                val b = text.toByteArray(Charsets.UTF_8); out.write(0x81)
+                when { b.size <= 125 -> out.write(b.size); b.size <= 65535 -> { out.write(126); out.write((b.size shr 8) and 0xFF); out.write(b.size and 0xFF) }
+                else -> { out.write(127); for (s in 56 downTo 0 step 8) out.write(((b.size.toLong() shr s) and 0xFF).toInt()) } }
+                out.write(b); out.flush()
+            } catch (_: Exception) { close() }
+        }
+        fun close() { try { sock.close() } catch (_: Exception) {} }
+    }
+}
