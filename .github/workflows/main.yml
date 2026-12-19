@@ -1,0 +1,1216 @@
+name: Build Island Frontier APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+
+      - name: Generate Project Files
+        run: |
+          mkdir -p app/src/main/java/com/islandfrontier/game app/src/main/assets
+
+          cat << 'EOF' > settings.gradle
+          rootProject.name = "IslandFrontier"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          buildscript {
+              ext.kotlin_version = '1.9.22'
+              repositories { google(); mavenCentral() }
+              dependencies {
+                  classpath 'com.android.tools.build:gradle:8.2.2'
+                  classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+              }
+          }
+          allprojects {
+              repositories { google(); mavenCentral() }
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+          android {
+              namespace 'com.islandfrontier.game'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.islandfrontier.game"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = '17' }
+          }
+          dependencies {
+              implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.22'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <application
+                  android:label="Island Frontier"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="landscape"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/islandfrontier/game/MainActivity.kt
+          package com.islandfrontier.game
+
+          import android.annotation.SuppressLint
+          import android.app.Activity
+          import android.os.Bundle
+          import android.view.View
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebSettings
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import java.net.Inet4Address
+          import java.net.NetworkInterface
+
+          class MainActivity : Activity() {
+              private var server: WifiGameServer? = null
+              private lateinit var webView: WebView
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.decorView.systemUiVisibility = (
+                      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                          or View.SYSTEM_UI_FLAG_FULLSCREEN
+                          or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                  )
+                  webView = WebView(this)
+                  webView.settings.apply {
+                      javaScriptEnabled = true
+                      domStorageEnabled = true
+                      cacheMode = WebSettings.LOAD_NO_CACHE
+                      allowFileAccess = true
+                  }
+                  webView.webViewClient = WebViewClient()
+                  webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+                  webView.loadUrl("file:///android_asset/index.html")
+                  setContentView(webView)
+              }
+
+              inner class AndroidBridge {
+                  @JavascriptInterface
+                  fun startHostServer(): String {
+                      if (server == null) {
+                          server = WifiGameServer(assets, 3000).also { it.start() }
+                      }
+                      return getLocalIpAddress()
+                  }
+
+                  @JavascriptInterface
+                  fun getWifiIp(): String = getLocalIpAddress()
+              }
+
+              private fun getLocalIpAddress(): String {
+                  try {
+                      val interfaces = NetworkInterface.getNetworkInterfaces()
+                      while (interfaces.hasMoreElements()) {
+                          val iface = interfaces.nextElement()
+                          if (!iface.isUp || iface.isLoopback) continue
+                          val addrs = iface.inetAddresses
+                          while (addrs.hasMoreElements()) {
+                              val addr = addrs.nextElement()
+                              if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                                  return addr.hostAddress ?: "127.0.0.1"
+                              }
+                          }
+                      }
+                  } catch (_: Exception) {}
+                  return "127.0.0.1"
+              }
+
+              override fun onDestroy() {
+                  server?.stop()
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/islandfrontier/game/WifiGameServer.kt
+          package com.islandfrontier.game
+
+          import android.content.res.AssetManager
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.*
+          import java.net.ServerSocket
+          import java.net.Socket
+          import java.security.MessageDigest
+          import java.util.Base64
+          import java.util.concurrent.ConcurrentHashMap
+          import java.util.concurrent.ConcurrentLinkedQueue
+          import java.util.concurrent.CopyOnWriteArrayList
+          import kotlin.concurrent.thread
+          import kotlin.math.*
+
+          class WifiGameServer(private val assets: AssetManager, private val port: Int = 3000) {
+              private var running = false
+              private var serverSocket: ServerSocket? = null
+              private val clients = CopyOnWriteArrayList<ClientConn>()
+              private val actionQueue = ConcurrentLinkedQueue<() -> Unit>()
+
+              private val WORLD_W = 3600.0
+              private val SEA_Y = 770.0
+              private val GROUND_Y = 720.0
+
+              data class TeamData(
+                  val name: String,
+                  var budget: Int = 1200,
+                  val hqX: Double,
+                  val hqY: Double = 650.0,
+                  var hqHp: Int = 2000,
+                  var hqMaxHp: Int = 2000,
+                  val launcherX: Double,
+                  var launcherOp: String? = null,
+                  var launcherCd: Int = 0,
+                  var armorLv: Int = 0,
+                  var flakLv: Int = 0,
+                  var ciwsLv: Int = 0,
+                  var repairLv: Int = 0,
+                  var flakCd: Int = 0,
+                  var ciwsCd: Int = 0
+              )
+
+              data class Jet(
+                  val id: String, val team: String, val slotIdx: Int,
+                  var x: Double, var y: Double, var vx: Double = 0.0, var vy: Double = 0.0,
+                  var angle: Double, var hp: Int = 120, val maxHp: Int = 120,
+                  var nukes: Int = 2, var pilotId: String? = null, var passengerId: String? = null,
+                  var dodgeTimer: Int = 0, var dodgeCd: Int = 0, var fireCd: Int = 0,
+                  var alive: Boolean = true, var respawnTimer: Int = 0
+              )
+
+              data class Player(
+                  val id: String, var name: String, val team: String,
+                  var x: Double = 0.0, var y: Double = 0.0, var vx: Double = 0.0, var vy: Double = 0.0,
+                  var hp: Int = 100, var alive: Boolean = true, var respawnTimer: Int = 0,
+                  var parachute: Boolean = false, var jetId: String? = null, var operatingLauncher: Boolean = false,
+                  var ejectedTimer: Int = 0, var zookWindow: Int = 0, var slot: Int = 1,
+                  var fireCd: Int = 0, var rpgCd: Int = 0,
+                  var moveX: Double = 0.0, var moveY: Double = 0.0, var jump: Boolean = false,
+                  var aimAngle: Double = 0.0, var firing: Boolean = false, var altFiring: Boolean = false
+              )
+
+              data class Proj(
+                  val kind: String, val team: String, val ownerId: String?,
+                  var x: Double, var y: Double, var vx: Double, var vy: Double,
+                  val damage: Int, val hqDamage: Int = 0, var life: Int, var lostLock: Boolean = false
+              )
+
+              data class Explosion(val x: Double, val y: Double, val radius: Double, val color: String, var life: Int = 18)
+              data class Feed(val text: String, val color: String, var ttl: Int = 210)
+
+              private var nextId = 1
+              private var tick = 0
+              private var winner: String? = null
+              private lateinit var teams: Map<String, TeamData>
+              private val jets = mutableListOf<Jet>()
+              private val players = ConcurrentHashMap<String, Player>()
+              private val projectiles = mutableListOf<Proj>()
+              private val explosions = mutableListOf<Explosion>()
+              private val killfeed = mutableListOf<Feed>()
+
+              init { resetWorld(keepPlayers = false) }
+
+              private fun createJet(team: String, idx: Int): Jet {
+                  val x = if (team == "red") 560.0 + idx * 115 else 2780.0 + idx * 115
+                  val ang = if (team == "red") 0.0 else Math.PI
+                  return Jet("${team}_jet_$idx", team, idx, x, GROUND_Y - 14, angle = ang)
+              }
+
+              private fun resetWorld(keepPlayers: Boolean) {
+                  winner = null
+                  tick = 0
+                  teams = mapOf(
+                      "red" to TeamData("red", hqX = 240.0, launcherX = 400.0),
+                      "blue" to TeamData("blue", hqX = 3360.0, launcherX = 3200.0)
+                  )
+                  jets.clear()
+                  for (i in 0..2) { jets.add(createJet("red", i)); jets.add(createJet("blue", i)) }
+                  projectiles.clear()
+                  explosions.clear()
+                  killfeed.clear()
+                  if (keepPlayers) players.values.forEach { spawnPlayer(it) }
+              }
+
+              private fun getGroundY(x: Double) =
+                  if (x in 80.0..940.0 || x in 2660.0..3520.0) GROUND_Y else SEA_Y
+
+              private fun spawnPlayer(p: Player) {
+                  val hqX = teams[p.team]!!.hqX
+                  p.x = hqX + if (p.team == "red") 65.0 else -65.0
+                  p.y = GROUND_Y - 20; p.vx = 0.0; p.vy = 0.0
+                  p.hp = 100; p.alive = true; p.parachute = false
+                  p.jetId = null; p.operatingLauncher = false
+                  p.ejectedTimer = 0; p.zookWindow = 0
+              }
+
+              private fun ejectPlayer(p: Player, jet: Jet, boost: Boolean) {
+                  if (jet.pilotId == p.id) jet.pilotId = null
+                  if (jet.passengerId == p.id) jet.passengerId = null
+                  p.jetId = null; p.x = jet.x; p.y = jet.y - 22
+                  p.vx = jet.vx * 0.6; p.vy = if (boost) -8.5 else -4.0
+                  p.parachute = false; p.ejectedTimer = 180; p.zookWindow = 0
+              }
+
+              private fun damageHQ(team: String, amt: Int, attacker: String?) {
+                  if (winner != null) return
+                  val t = teams[team]!!
+                  val factor = 1.0 - t.armorLv * 0.1
+                  t.hqHp = max(0, t.hqHp - (amt * factor).roundToInt())
+                  if (attacker != null && attacker != team) teams[attacker]!!.budget += (amt * 0.35).roundToInt()
+                  if (t.hqHp <= 0) {
+                      winner = if (team == "red") "blue" else "red"
+                      killfeed.add(0, Feed("${winner!!.uppercase()} DESTROYED THE ENEMY HQ!", "#ffd166"))
+                  }
+              }
+
+              fun start() {
+                  if (running) return
+                  running = true
+                  thread(isDaemon = true) {
+                      serverSocket = ServerSocket(port)
+                      while (running) {
+                          try {
+                              val sock = serverSocket!!.accept()
+                              thread(isDaemon = true) { handleSocket(sock) }
+                          } catch (_: Exception) { break }
+                      }
+                  }
+                  thread(isDaemon = true) {
+                      while (running) {
+                          val startMs = System.currentTimeMillis()
+                          stepSimulation()
+                          broadcastState()
+                          val elapsed = System.currentTimeMillis() - startMs
+                          Thread.sleep(max(5L, 33L - elapsed))
+                      }
+                  }
+              }
+
+              fun stop() {
+                  running = false
+                  try { serverSocket?.close() } catch (_: Exception) {}
+                  clients.forEach { it.close() }
+                  clients.clear()
+              }
+
+              private fun stepSimulation() {
+                  while (true) { (actionQueue.poll() ?: break).invoke() }
+                  tick++
+                  killfeed.removeAll { --it.ttl <= 0 }
+                  explosions.removeAll { --it.life <= 0 }
+                  if (winner != null) return
+
+                  for ((name, t) in teams) {
+                      val enemy = if (name == "red") "blue" else "red"
+                      if (tick % 30 == 0) t.budget += 12
+                      if (t.launcherCd > 0) t.launcherCd--
+                      if (t.flakCd > 0) t.flakCd--
+                      if (t.ciwsCd > 0) t.ciwsCd--
+                      if (t.repairLv > 0 && tick % 30 == 0 && t.hqHp < t.hqMaxHp) {
+                          t.hqHp = min(t.hqMaxHp, t.hqHp + t.repairLv * 12)
+                      }
+                      if (t.flakLv > 0 && t.flakCd <= 0) {
+                          val target = jets.firstOrNull { it.alive && it.team == enemy && hypot(it.x - t.hqX, it.y - t.hqY) < 480 }
+                          if (target != null) {
+                              val a = atan2(target.y - (t.hqY - 40), target.x - t.hqX)
+                              projectiles.add(Proj("bullet", name, null, t.hqX, t.hqY - 40, cos(a) * 16, sin(a) * 16, 10 + t.flakLv * 4, 0, 45))
+                              t.flakCd = max(8, 16 - t.flakLv * 4)
+                          }
+                      }
+                      if (t.ciwsLv > 0 && t.ciwsCd <= 0) {
+                          val threat = projectiles.firstOrNull { (it.kind == "nuke" || it.kind == "cruise") && it.team == enemy && hypot(it.x - t.hqX, it.y - t.hqY) < 280 }
+                          if (threat != null) {
+                              explosions.add(Explosion(threat.x, threat.y, 35.0, "#38ef7d"))
+                              projectiles.remove(threat)
+                              t.ciwsCd = max(35, 95 - t.ciwsLv * 25)
+                              killfeed.add(0, Feed("${name.uppercase()} CIWS intercepted ${threat.kind.uppercase()}!", "#38ef7d"))
+                          }
+                      }
+                  }
+
+                  for (jet in jets) {
+                      if (!jet.alive) {
+                          if (--jet.respawnTimer <= 0) {
+                              val fresh = createJet(jet.team, jet.slotIdx)
+                              jet.x = fresh.x; jet.y = fresh.y; jet.vx = 0.0; jet.vy = 0.0
+                              jet.angle = fresh.angle; jet.hp = 120; jet.nukes = 2
+                              jet.pilotId = null; jet.passengerId = null; jet.alive = true
+                          }
+                          continue
+                      }
+                      if (jet.dodgeTimer > 0) jet.dodgeTimer--
+                      if (jet.dodgeCd > 0) jet.dodgeCd--
+                      if (jet.fireCd > 0) jet.fireCd--
+
+                      val pilot = jet.pilotId?.let { players[it] }
+                      val gy = getGroundY(jet.x)
+                      val onRunway = abs(jet.y - (GROUND_Y - 14)) < 10 && gy == GROUND_Y
+
+                      if (pilot != null && pilot.alive) {
+                          if (abs(pilot.moveX) > 0.15 || abs(pilot.moveY) > 0.15) {
+                              val targetAng = atan2(pilot.moveY, pilot.moveX)
+                              var diff = targetAng - jet.angle
+                              while (diff > Math.PI) diff -= Math.PI * 2
+                              while (diff < -Math.PI) diff += Math.PI * 2
+                              jet.angle += diff.coerceIn(-0.14, 0.14)
+                              val spd = if (jet.dodgeTimer > 0) 12.5 else 8.5
+                              jet.vx += (cos(jet.angle) * spd - jet.vx) * 0.16
+                              jet.vy += (sin(jet.angle) * spd - jet.vy) * 0.16
+                          } else if (!onRunway) {
+                              jet.vx *= 0.992; jet.vy = jet.vy * 0.985 + 0.085
+                              if (hypot(jet.vx, jet.vy) > 1.5) jet.angle = atan2(jet.vy, jet.vx)
+                          } else { jet.vx *= 0.85; jet.vy = 0.0 }
+
+                          if (pilot.firing && jet.fireCd <= 0) {
+                              jet.fireCd = 4
+                              projectiles.add(Proj("bullet", jet.team, pilot.id, jet.x + cos(jet.angle) * 28, jet.y + sin(jet.angle) * 28, cos(jet.angle) * 19 + jet.vx * 0.3, sin(jet.angle) * 19 + jet.vy * 0.3, 14, 3, 48))
+                          }
+                          if (pilot.altFiring && jet.nukes > 0 && jet.fireCd <= 0) {
+                              jet.nukes--; jet.fireCd = 20
+                              projectiles.add(Proj("nuke", jet.team, pilot.id, jet.x, jet.y + 14, jet.vx * 0.85 + cos(jet.angle) * 2, max(1.0, jet.vy * 0.5), 560, 560, 180))
+                          }
+                      } else if (!onRunway) {
+                          jet.vx *= 0.99; jet.vy += 0.14
+                          if (hypot(jet.vx, jet.vy) > 1.5) jet.angle = atan2(jet.vy, jet.vx)
+                      } else {
+                          jet.vx *= 0.85; jet.vy = 0.0
+                          if (jet.hp < jet.maxHp && tick % 15 == 0) jet.hp = min(jet.maxHp, jet.hp + 2)
+                      }
+
+                      jet.x += jet.vx; jet.y += jet.vy
+                      if (jet.x < 30) { jet.x = 30.0; jet.vx = abs(jet.vx) * 0.5 }
+                      if (jet.x > WORLD_W - 30) { jet.x = WORLD_W - 30; jet.vx = -abs(jet.vx) * 0.5 }
+                      if (jet.y < 30) { jet.y = 30.0; jet.vy = abs(jet.vy) * 0.5 }
+
+                      val floor = gy - 14
+                      if (jet.y >= floor) {
+                          if (floor == SEA_Y - 14 || hypot(jet.vx, jet.vy) > 6.5) {
+                              explosions.add(Explosion(jet.x, jet.y, 70.0, "#ff9f1c"))
+                              jet.alive = false; jet.respawnTimer = 750
+                              listOfNotNull(jet.pilotId, jet.passengerId).forEach { sid ->
+                                  players[sid]?.let { ejectPlayer(it, jet, false); it.hp = 0; it.alive = false; it.respawnTimer = 90 }
+                              }
+                          } else { jet.y = floor; jet.vy = 0.0; jet.vx *= 0.92 }
+                      }
+                  }
+
+                  for (p in players.values) {
+                      if (!p.alive) { if (--p.respawnTimer <= 0) spawnPlayer(p); continue }
+                      if (p.fireCd > 0) p.fireCd--
+                      if (p.rpgCd > 0) p.rpgCd--
+                      if (p.ejectedTimer > 0) p.ejectedTimer--
+                      if (p.zookWindow > 0) p.zookWindow--
+
+                      if (p.jetId != null) {
+                          val j = jets.firstOrNull { it.id == p.jetId && it.alive }
+                          if (j != null) { p.x = j.x; p.y = j.y } else p.jetId = null
+                          continue
+                      }
+                      if (p.operatingLauncher) continue
+
+                      val gy = getGroundY(p.x)
+                      val onGround = p.y >= gy - 16
+                      val inWater = gy == SEA_Y && p.y >= SEA_Y - 18
+                      val spd = if (inWater) 2.2 else if (p.parachute) 3.8 else 4.6
+                      p.vx = if (abs(p.moveX) > 0.15) sign(p.moveX) * spd else p.vx * (if (onGround) 0.7 else 0.95)
+                      if ((p.jump || p.moveY < -0.5) && onGround) { p.vy = if (inWater) -4.0 else -9.5; p.parachute = false }
+
+                      p.vy = when {
+                          p.parachute -> min(2.1, p.vy + 0.15)
+                          inWater -> { p.y = SEA_Y - 14; 0.0 }
+                          else -> p.vy + 0.42
+                      }
+                      p.x = (p.x + p.vx).coerceIn(20.0, WORLD_W - 20)
+                      p.y += p.vy
+                      if (p.y >= gy - 16) { p.y = gy - 16; p.vy = 0.0; p.parachute = false }
+
+                      if (p.firing && p.slot == 1 && p.fireCd <= 0) {
+                          p.fireCd = 7
+                          projectiles.add(Proj("bullet", p.team, p.id, p.x + cos(p.aimAngle) * 16, p.y + sin(p.aimAngle) * 16, cos(p.aimAngle) * 16, sin(p.aimAngle) * 16, 18, 4, 45))
+                      } else if (((p.firing && p.slot == 2) || p.altFiring) && p.rpgCd <= 0) {
+                          p.rpgCd = 55
+                          projectiles.add(Proj("rpg", p.team, p.id, p.x + cos(p.aimAngle) * 18, p.y + sin(p.aimAngle) * 18, cos(p.aimAngle) * 14, sin(p.aimAngle) * 14, 120, 55, 90))
+                      }
+                  }
+
+                  val it = projectiles.iterator()
+                  while (it.hasNext()) {
+                      val pr = it.next()
+                      if (--pr.life <= 0) { it.remove(); continue }
+                      when (pr.kind) {
+                          "nuke" -> { pr.vy += 0.25; pr.vx *= 0.99 }
+                          "cruise" -> pr.vy += 0.085
+                          "sam" -> if (!pr.lostLock) {
+                              val enemy = if (pr.team == "red") "blue" else "red"
+                              val target = jets.filter { it.alive && it.team == enemy && it.dodgeTimer <= 0 }
+                                  .minByOrNull { hypot(it.x - pr.x, it.y - pr.y) }
+                              if (target != null && hypot(target.x - pr.x, target.y - pr.y) < 950) {
+                                  val ang = atan2(target.y - pr.y, target.x - pr.x)
+                                  pr.vx += (cos(ang) * 12.2 - pr.vx) * 0.14
+                                  pr.vy += (sin(ang) * 12.2 - pr.vy) * 0.14
+                              } else if (jets.any { it.alive && it.team == enemy && it.dodgeTimer > 0 && hypot(it.x - pr.x, it.y - pr.y) < 300 }) {
+                                  pr.lostLock = true
+                              }
+                          }
+                      }
+                      pr.x += pr.vx; pr.y += pr.vy
+
+                      var hit = false
+                      val enemy = if (pr.team == "red") "blue" else "red"
+                      val ehq = teams[enemy]!!
+                      if (abs(pr.x - ehq.hqX) < 62 && abs(pr.y - ehq.hqY) < 68) {
+                          val dmg = if (pr.kind == "bullet" || pr.kind == "rpg") pr.hqDamage else pr.damage
+                          damageHQ(enemy, dmg, pr.team)
+                          if (pr.kind == "nuke" || pr.kind == "cruise") {
+                              explosions.add(Explosion(pr.x, pr.y, if (pr.kind == "nuke") 140.0 else 95.0, "#ff4d6d"))
+                              killfeed.add(0, Feed("${pr.team.uppercase()} hit Enemy HQ with ${pr.kind.uppercase()}!", "#ff9f1c"))
+                          }
+                          hit = true
+                      }
+                      if (!hit) {
+                          for (jet in jets) {
+                              if (!jet.alive || jet.team == pr.team) continue
+                              if (jet.dodgeTimer > 0 && pr.kind == "sam") continue
+                              if (hypot(pr.x - jet.x, pr.y - jet.y) < (if (pr.kind == "sam" || pr.kind == "rpg") 32.0 else 24.0)) {
+                                  jet.hp -= pr.damage; hit = true
+                                  if (jet.hp <= 0) {
+                                      jet.alive = false; jet.respawnTimer = 750
+                                      explosions.add(Explosion(jet.x, jet.y, 75.0, "#ff9f1c"))
+                                      teams[pr.team]!!.budget += 200
+                                      val shooter = pr.ownerId?.let { players[it] }
+                                      if (shooter != null && shooter.ejectedTimer > 0 && pr.kind == "rpg") {
+                                          shooter.zookWindow = 210
+                                          killfeed.add(0, Feed("${shooter.name} sniped a jet! Catch yours!", "#00f0ff"))
+                                      }
+                                      listOfNotNull(jet.pilotId, jet.passengerId).forEach { sid ->
+                                          players[sid]?.let { v -> ejectPlayer(v, jet, false); v.hp = 0; v.alive = false; v.respawnTimer = 90 }
+                                      }
+                                  }
+                                  break
+                              }
+                          }
+                      }
+                      if (!hit) {
+                          for (p in players.values) {
+                              if (!p.alive || p.team == pr.team || p.jetId != null) continue
+                              if (hypot(pr.x - p.x, pr.y - p.y) < 20) {
+                                  p.hp -= pr.damage; hit = true
+                                  if (p.hp <= 0) {
+                                      p.alive = false; p.respawnTimer = 90
+                                      if (p.operatingLauncher) teams[p.team]!!.launcherOp = null
+                                      p.operatingLauncher = false
+                                      teams[pr.team]!!.budget += 100
+                                  }
+                                  break
+                              }
+                          }
+                      }
+                      val gy = getGroundY(pr.x)
+                      if (!hit && pr.y >= gy) {
+                          hit = true
+                          if (pr.kind == "nuke" || pr.kind == "cruise") {
+                              val r = if (pr.kind == "nuke") 160.0 else 95.0
+                              explosions.add(Explosion(pr.x, gy, r, "#ff4d6d"))
+                              if (abs(pr.x - ehq.hqX) < r) damageHQ(enemy, (pr.damage * 0.75).roundToInt(), pr.team)
+                          }
+                      }
+                      if (hit) it.remove()
+                  }
+              }
+
+              private fun broadcastState() {
+                  val root = JSONObject()
+                  root.put("type", "state")
+                  val st = JSONObject()
+                  st.put("winner", winner ?: JSONObject.NULL)
+
+                  val tObj = JSONObject()
+                  for ((k, t) in teams) {
+                      tObj.put(k, JSONObject().apply {
+                          put("budget", t.budget); put("hqX", t.hqX); put("hqY", t.hqY)
+                          put("hqHp", t.hqHp); put("hqMaxHp", t.hqMaxHp)
+                          put("launcherX", t.launcherX); put("launcherCd", t.launcherCd)
+                          put("upgrades", JSONObject().apply {
+                              put("armor", t.armorLv); put("flak", t.flakLv); put("ciws", t.ciwsLv); put("repair", t.repairLv)
+                          })
+                      })
+                  }
+                  st.put("teams", tObj)
+                  st.put("jets", JSONArray().apply {
+                      jets.forEach { j ->
+                          put(JSONObject().apply {
+                              put("id", j.id); put("team", j.team); put("x", j.x); put("y", j.y)
+                              put("vx", j.vx); put("vy", j.vy); put("angle", j.angle)
+                              put("hp", j.hp); put("nukes", j.nukes); put("pilotId", j.pilotId ?: JSONObject.NULL)
+                              put("dodgeTimer", j.dodgeTimer); put("dodgeCd", j.dodgeCd); put("alive", j.alive)
+                          })
+                      }
+                  })
+                  st.put("players", JSONObject().apply {
+                      players.values.forEach { p ->
+                          put(p.id, JSONObject().apply {
+                              put("id", p.id); put("name", p.name); put("team", p.team)
+                              put("x", p.x); put("y", p.y); put("hp", p.hp); put("alive", p.alive)
+                              put("parachute", p.parachute); put("jetId", p.jetId ?: JSONObject.NULL)
+                              put("operatingLauncher", p.operatingLauncher); put("slot", p.slot)
+                          })
+                      }
+                  })
+                  st.put("projectiles", JSONArray().apply {
+                      projectiles.forEach { pr ->
+                          put(JSONObject().apply { put("kind", pr.kind); put("team", pr.team); put("x", pr.x); put("y", pr.y) })
+                      }
+                  })
+                  st.put("explosions", JSONArray().apply {
+                      explosions.forEach { ex ->
+                          put(JSONObject().apply { put("x", ex.x); put("y", ex.y); put("radius", ex.radius); put("color", ex.color); put("life", ex.life) })
+                      }
+                  })
+                  st.put("killfeed", JSONArray().apply {
+                      killfeed.take(5).forEach { kf -> put(JSONObject().apply { put("text", kf.text); put("color", kf.color) }) }
+                  })
+                  root.put("state", st)
+                  val json = root.toString()
+                  clients.forEach { it.sendText(json) }
+              }
+
+              private fun handleSocket(socket: Socket) {
+                  val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                  val out = BufferedOutputStream(socket.getOutputStream())
+                  val headers = mutableMapOf<String, String>()
+                  readHttpLine(input) ?: return
+                  while (true) {
+                      val line = readHttpLine(input) ?: break
+                      if (line.isEmpty()) break
+                      val idx = line.indexOf(':')
+                      if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+                  }
+
+                  val wsKey = headers["sec-websocket-key"]
+                  if (wsKey == null) {
+                      val bytes = try { assets.open("index.html").readBytes() } catch (_: Exception) { "Not Found".toByteArray() }
+                      val resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray()
+                      out.write(resp); out.write(bytes); out.flush(); socket.close()
+                      return
+                  }
+
+                  val accept = Base64.getEncoder().encodeToString(
+                      MessageDigest.getInstance("SHA-1").digest((wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray())
+                  )
+                  out.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n".toByteArray())
+                  out.flush()
+
+                  val conn = ClientConn(socket, out)
+                  clients.add(conn)
+                  var pid: String? = null
+
+                  try {
+                      while (running) {
+                          val msgText = readWsFrame(input) ?: break
+                          val msg = JSONObject(msgText)
+                          when (msg.optString("type")) {
+                              "join" -> {
+                                  val id = "p_${nextId++}"
+                                  pid = id
+                                  val rCount = players.values.count { it.team == "red" }
+                                  val bCount = players.values.count { it.team == "blue" }
+                                  val reqTeam = msg.optString("team", "auto")
+                                  val team = if (reqTeam == "red" || reqTeam == "blue") reqTeam else if (rCount <= bCount) "red" else "blue"
+                                  val p = Player(id, msg.optString("name", "Shamil. P").take(14), team)
+                                  actionQueue.add {
+                                      spawnPlayer(p)
+                                      players[id] = p
+                                      killfeed.add(0, Feed("${p.name} joined ${team.uppercase()}", if (team == "red") "#ff6b6b" else "#4dabf7"))
+                                  }
+                                  conn.sendText(JSONObject().apply { put("type", "welcome"); put("id", id); put("team", team) }.toString())
+                              }
+                              "input" -> {
+                                  val p = pid?.let { players[it] } ?: continue
+                                  p.moveX = msg.optDouble("moveX", 0.0)
+                                  p.moveY = msg.optDouble("moveY", 0.0)
+                                  p.jump = msg.optBoolean("jump", false)
+                                  p.aimAngle = msg.optDouble("aimAngle", 0.0)
+                                  p.firing = msg.optBoolean("firing", false)
+                                  p.altFiring = msg.optBoolean("altFiring", false)
+                                  val sl = msg.optInt("slot", 1)
+                                  if (sl == 1 || sl == 2) p.slot = sl
+                              }
+                              "action" -> {
+                                  val id = pid ?: continue
+                                  val act = msg.optString("action")
+                                  val up = msg.optString("upgrade")
+                                  actionQueue.add { handleAction(id, act, up) }
+                              }
+                              "launcherFire" -> {
+                                  val id = pid ?: continue
+                                  val mode = msg.optString("mode")
+                                  val tx = msg.optDouble("targetX", 0.0)
+                                  val ty = msg.optDouble("targetY", 0.0)
+                                  actionQueue.add { handleLauncher(id, mode, tx, ty) }
+                              }
+                          }
+                      }
+                  } catch (_: Exception) {
+                  } finally {
+                      clients.remove(conn)
+                      pid?.let { id ->
+                          actionQueue.add {
+                              val p = players.remove(id) ?: return@add
+                              p.jetId?.let { jid -> jets.firstOrNull { it.id == jid }?.let { ejectPlayer(p, it, false) } }
+                              if (p.operatingLauncher) teams[p.team]?.launcherOp = null
+                          }
+                      }
+                      conn.close()
+                  }
+              }
+
+              private fun handleAction(pid: String, act: String, up: String) {
+                  if (act == "reset" && winner != null) { resetWorld(keepPlayers = true); return }
+                  val p = players[pid] ?: return
+                  if (!p.alive || winner != null) return
+
+                  when (act) {
+                      "parachute" -> if (p.jetId == null && !p.operatingLauncher && p.y < getGroundY(p.x) - 25) p.parachute = !p.parachute
+                      "dodge" -> p.jetId?.let { jid ->
+                          val j = jets.firstOrNull { it.id == jid }
+                          if (j != null && j.pilotId == p.id && j.dodgeCd <= 0) {
+                              j.dodgeTimer = 18; j.dodgeCd = 75
+                              j.vx += cos(j.angle) * 6; j.vy += sin(j.angle) * 6 - 1.5
+                          }
+                      }
+                      "interact" -> {
+                          if (p.operatingLauncher) { p.operatingLauncher = false; teams[p.team]!!.launcherOp = null; return }
+                          p.jetId?.let { jid -> jets.firstOrNull { it.id == jid }?.let { ejectPlayer(p, it, true) }; return }
+                          for (j in jets) {
+                              if (!j.alive || j.team != p.team) continue
+                              if (hypot(p.x - j.x, p.y - j.y) < 65) {
+                                  if (j.pilotId == null) {
+                                      j.pilotId = p.id; p.jetId = j.id; p.parachute = false
+                                      if (p.zookWindow > 0) {
+                                          killfeed.add(0, Feed("RENDEZOOK BY ${p.name}!", "#ffd166"))
+                                          teams[p.team]!!.budget += 300; p.zookWindow = 0
+                                      }
+                                      return
+                                  } else if (j.passengerId == null) {
+                                      j.passengerId = p.id; p.jetId = j.id; p.parachute = false; return
+                                  }
+                              }
+                          }
+                          val t = teams[p.team]!!
+                          if (t.launcherOp == null && abs(p.x - t.launcherX) < 55 && abs(p.y - GROUND_Y) < 45) {
+                              t.launcherOp = p.id; p.operatingLauncher = true
+                          }
+                      }
+                      "buy_upgrade" -> {
+                          val t = teams[p.team]!!
+                          val costs = mapOf("armor" to 300, "flak" to 400, "ciws" to 450, "repair" to 350)
+                          val cost = costs[up] ?: return
+                          if (t.budget < cost) return
+                          when (up) {
+                              "armor" -> if (t.armorLv < 3) { t.budget -= cost; t.armorLv++; t.hqMaxHp += 400; t.hqHp += 400 }
+                              "flak" -> if (t.flakLv < 2) { t.budget -= cost; t.flakLv++ }
+                              "ciws" -> if (t.ciwsLv < 2) { t.budget -= cost; t.ciwsLv++ }
+                              "repair" -> if (t.repairLv < 2) { t.budget -= cost; t.repairLv++ }
+                          }
+                      }
+                  }
+              }
+
+              private fun handleLauncher(pid: String, mode: String, tx: Double, ty: Double) {
+                  val p = players[pid] ?: return
+                  if (!p.alive || !p.operatingLauncher || winner != null) return
+                  val t = teams[p.team]!!
+                  if (t.launcherCd > 0) return
+                  val lx = t.launcherX; val ly = GROUND_Y - 32
+                  if (mode == "sam") {
+                      t.launcherCd = 90
+                      val a = atan2(ty - ly, tx - lx)
+                      projectiles.add(Proj("sam", p.team, p.id, lx, ly, cos(a) * 11, sin(a) * 11, 95, 0, 165))
+                  } else {
+                      t.launcherCd = 240
+                      val enemy = if (p.team == "red") "blue" else "red"
+                      val targetX = if (tx > 0) tx else teams[enemy]!!.hqX
+                      val dir = if (targetX > lx) 1.0 else -1.0
+                      projectiles.add(Proj("cruise", p.team, p.id, lx, ly, dir * 9.5, -8.5, 340, 340, 320))
+                  }
+              }
+
+              private fun readHttpLine(input: DataInputStream): String? {
+                  val sb = StringBuilder()
+                  while (true) {
+                      val b = input.read()
+                      if (b == -1) return null
+                      if (b == '\n'.code) break
+                      if (b != '\r'.code) sb.append(b.toChar())
+                  }
+                  return sb.toString()
+              }
+
+              private fun readWsFrame(input: DataInputStream): String? {
+                  val b1 = input.read(); if (b1 == -1) return null
+                  val b2 = input.read(); if (b2 == -1) return null
+                  if ((b1 and 0x0F) == 8) return null
+                  val masked = (b2 and 0x80) != 0
+                  var len = (b2 and 0x7F).toLong()
+                  if (len == 126L) len = input.readUnsignedShort().toLong()
+                  else if (len == 127L) len = input.readLong()
+                  val mask = ByteArray(4)
+                  if (masked) input.readFully(mask)
+                  val payload = ByteArray(len.toInt())
+                  input.readFully(payload)
+                  if (masked) for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+                  return String(payload, Charsets.UTF_8)
+              }
+
+              inner class ClientConn(private val sock: Socket, private val out: OutputStream) {
+                  @Synchronized
+                  fun sendText(text: String) {
+                      try {
+                          val bytes = text.toByteArray(Charsets.UTF_8)
+                          out.write(0x81)
+                          when {
+                              bytes.size <= 125 -> out.write(bytes.size)
+                              bytes.size <= 65535 -> { out.write(126); out.write((bytes.size shr 8) and 0xFF); out.write(bytes.size and 0xFF) }
+                              else -> { out.write(127); for (s in 56 downTo 0 step 8) out.write(((bytes.size.toLong() shr s) and 0xFF).toInt()) }
+                          }
+                          out.write(bytes); out.flush()
+                      } catch (_: Exception) { close() }
+                  }
+                  fun close() { try { sock.close() } catch (_: Exception) {} }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/assets/index.html
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+            <title>Island Frontier — By Shamil. P</title>
+            <style>
+              * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+              body { background: #060c18; color: #eef6ff; font-family: system-ui, sans-serif; overflow: hidden; touch-action: none; }
+              canvas { display: block; width: 100vw; height: 100vh; }
+              .modal {
+                position: fixed; inset: 0; background: radial-gradient(circle, #10203d 0%, #050a14 100%);
+                display: flex; flex-direction: column; align-items: center; justify-content: center;
+                z-index: 30; padding: 18px; text-align: center;
+              }
+              .hidden { display: none !important; }
+              h1 { font-size: 32px; color: #ffd166; margin-bottom: 4px; letter-spacing: 2px; }
+              .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 7px 0; }
+              input, select, button {
+                font-size: 14px; padding: 10px 14px; border-radius: 8px;
+                border: 1px solid #325184; background: #0d1930; color: #fff;
+              }
+              .btn-host { background: linear-gradient(135deg, #00b4d8, #0077b6); border: none; font-weight: 700; }
+              .btn-join { background: linear-gradient(135deg, #ff6b6b, #ff9f1c); border: none; font-weight: 700; }
+              #hud {
+                position: fixed; top: 8px; left: 10px; right: 10px;
+                display: flex; justify-content: space-between; pointer-events: none; z-index: 10; font-size: 11px;
+              }
+              .hud-box { background: rgba(6,12,24,0.75); border: 1px solid rgba(0,240,255,0.28); border-radius: 8px; padding: 5px 9px; pointer-events: auto; }
+              .bar-bg { width: 115px; height: 7px; background: #1c2538; border-radius: 4px; overflow: hidden; margin-top: 3px; }
+              .bar-fill { height: 100%; }
+              #touchUI { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+              #stickZone {
+                position: fixed; bottom: 18px; left: 18px; width: 120px; height: 120px;
+                border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(0,240,255,0.35);
+                pointer-events: auto;
+              }
+              #stickKnob {
+                position: absolute; width: 46px; height: 46px; border-radius: 50%;
+                background: rgba(0,240,255,0.55); top: 35px; left: 35px;
+              }
+              #actionBtns {
+                position: fixed; bottom: 16px; right: 16px;
+                display: grid; grid-template-columns: repeat(3, 62px); gap: 8px; pointer-events: auto;
+              }
+              .tbtn {
+                height: 48px; border-radius: 10px; font-size: 11px; font-weight: 700;
+                background: rgba(15, 28, 54, 0.78); border: 1px solid rgba(0,240,255,0.45); color: #d8f3ff;
+              }
+              .tbtn.fire { background: rgba(255, 77, 109, 0.78); border-color: #ff8fa3; }
+              .tbtn.nuke { background: rgba(255, 159, 28, 0.8); border-color: #ffd166; }
+              #shopModal, #creditsModal {
+                position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+                background: rgba(10, 18, 36, 0.96); border: 2px solid #00f0ff; border-radius: 12px;
+                padding: 16px 20px; width: 310px; z-index: 40; text-align: center;
+              }
+              .shop-btn { display: flex; justify-content: space-between; width: 100%; margin: 6px 0; padding: 9px; font-size: 13px; }
+            </style>
+          </head>
+          <body>
+          <div id="lobby" class="modal">
+            <h1>ISLAND FRONTIER</h1>
+            <p style="font-size:12px;color:#8ceeff;margin-bottom:8px">Created by <b>Shamil. P</b> • Wi-Fi Multiplayer • Jet POV</p>
+            <div class="row">
+              <input id="nameInput" placeholder="Callsign" maxlength="14" value="Shamil. P" />
+              <select id="teamSelect">
+                <option value="auto">Auto Team</option>
+                <option value="red">Red Island</option>
+                <option value="blue">Blue Island</option>
+              </select>
+            </div>
+            <div class="row"><button class="btn-host" id="hostBtn">HOST WI-FI MATCH</button></div>
+            <div class="row">
+              <input id="ipInput" placeholder="Host Wi-Fi IP (e.g. 192.168.1.5)" />
+              <button class="btn-join" id="joinBtn">JOIN MATCH</button>
+            </div>
+            <div class="row"><button id="creditsBtn">CREDITS</button></div>
+            <p id="hostInfo" style="font-size:12px;color:#38ef7d;margin-top:6px"></p>
+          </div>
+          <div id="creditsModal" class="hidden">
+            <h2 style="color:#ffd166;margin-bottom:10px">CREDITS</h2>
+            <p style="font-size:14px;color:#9cb3d9;margin-bottom:6px">Game Creator &amp; Lead Designer:</p>
+            <p id="creatorDisplay" style="font-size:24px;font-weight:800;color:#00f0ff;margin-bottom:14px"></p>
+            <p style="font-size:12px;color:#9cb3d9;margin-bottom:14px">Island Frontier — Android WLAN Edition</p>
+            <button id="closeCredits">Close</button>
+          </div>
+          <div id="hud" class="hidden">
+            <div class="hud-box">
+              <div style="color:#ff6b6b;font-weight:700">RED HQ <span id="redHp">2000</span></div>
+              <div class="bar-bg"><div id="redBar" class="bar-fill" style="background:#ff6b6b;width:100%"></div></div>
+            </div>
+            <div class="hud-box" style="text-align:center">
+              <div id="infoTop" style="color:#ffd166;font-weight:700">Budget: $1200</div>
+              <div id="ipTag" style="font-size:10px;color:#8ceeff"></div>
+              <button id="shopBtn" style="padding:3px 8px;font-size:11px;margin-top:3px">HQ Upgrades</button>
+              <button id="povBtn" style="padding:3px 8px;font-size:11px;margin-top:3px">POV: ON</button>
+            </div>
+            <div class="hud-box">
+              <div style="color:#4dabf7;font-weight:700">BLUE HQ <span id="blueHp">2000</span></div>
+              <div class="bar-bg"><div id="blueBar" class="bar-fill" style="background:#4dabf7;width:100%"></div></div>
+            </div>
+          </div>
+          <div id="shopModal" class="hidden">
+            <h3 style="color:#00f0ff;margin-bottom:6px">HQ Security Upgrades</h3>
+            <p style="font-size:12px;color:#ffd166;margin-bottom:8px">Budget: $<span id="shopBudget">0</span></p>
+            <button class="shop-btn" data-up="armor"><span>Bunker Armor (+400 HP)</span><span>$300</span></button>
+            <button class="shop-btn" data-up="flak"><span>Auto-AA Flak Turret</span><span>$400</span></button>
+            <button class="shop-btn" data-up="ciws"><span>CIWS Missile Shield</span><span>$450</span></button>
+            <button class="shop-btn" data-up="repair"><span>Repair Nanobots</span><span>$350</span></button>
+            <button id="closeShop" style="width:100%;margin-top:6px">Close</button>
+          </div>
+          <div id="touchUI" class="hidden">
+            <div id="stickZone"><div id="stickKnob"></div></div>
+            <div id="actionBtns">
+              <button class="tbtn" id="btnInteract">JET / E</button>
+              <button class="tbtn" id="btnChute">CHUTE</button>
+              <button class="tbtn" id="btnDodge">DODGE</button>
+              <button class="tbtn" id="btnSlot">GUN [1]</button>
+              <button class="tbtn nuke" id="btnNuke">NUKE/CRUISE</button>
+              <button class="tbtn fire" id="btnFire">FIRE</button>
+            </div>
+          </div>
+          <canvas id="canvas"></canvas>
+          <script>
+          const CREATOR_NAME = "Shamil. P";
+          document.getElementById('creatorDisplay').textContent = CREATOR_NAME;
+          document.getElementById('creditsBtn').onclick = () => document.getElementById('creditsModal').classList.remove('hidden');
+          document.getElementById('closeCredits').onclick = () => document.getElementById('creditsModal').classList.add('hidden');
+          const canvas = document.getElementById('canvas');
+          const ctx = canvas.getContext('2d');
+          function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+          window.addEventListener('resize', resize);
+          resize();
+          let ws = null, myId = null, myTeam = 'red', state = null;
+          let povEnabled = true;
+          let slot = 1, moveX = 0, moveY = 0, firing = false, altFiring = false;
+          let aimAngle = 0, camX = 0, camY = 300;
+          const keys = {};
+          function connectWS(hostIp) {
+            const ip = hostIp || location.hostname || '127.0.0.1';
+            ws = new WebSocket(`ws://${ip}:3000`);
+            ws.onopen = () => {
+              ws.send(JSON.stringify({
+                type: 'join',
+                name: document.getElementById('nameInput').value.trim() || 'Shamil. P',
+                team: document.getElementById('teamSelect').value
+              }));
+            };
+            ws.onmessage = (e) => {
+              const msg = JSON.parse(e.data);
+              if (msg.type === 'welcome') {
+                myId = msg.id; myTeam = msg.team;
+                document.getElementById('lobby').classList.add('hidden');
+                document.getElementById('hud').classList.remove('hidden');
+                document.getElementById('touchUI').classList.remove('hidden');
+              }
+              if (msg.type === 'state') state = msg.state;
+            };
+            ws.onerror = () => alert('Could not connect to Wi-Fi Host at ' + ip + ':3000');
+          }
+          document.getElementById('hostBtn').onclick = () => {
+            let ip = '127.0.0.1';
+            if (window.AndroidBridge) ip = window.AndroidBridge.startHostServer();
+            document.getElementById('hostInfo').textContent = `Hosting on Wi-Fi IP: ${ip}`;
+            document.getElementById('ipTag').textContent = `Host IP: ${ip}`;
+            setTimeout(() => connectWS(ip), 250);
+          };
+          document.getElementById('joinBtn').onclick = () => {
+            const ip = document.getElementById('ipInput').value.trim();
+            if (!ip) return alert('Enter the Host phone Wi-Fi IP!');
+            connectWS(ip);
+          };
+          function sendAction(action, extra = {}) {
+            if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'action', action, ...extra }));
+          }
+          const stickZone = document.getElementById('stickZone');
+          const stickKnob = document.getElementById('stickKnob');
+          let stickTouchId = null;
+          stickZone.addEventListener('touchstart', (e) => { stickTouchId = e.changedTouches[0].identifier; updateStick(e.changedTouches[0]); });
+          stickZone.addEventListener('touchmove', (e) => {
+            for (const t of e.changedTouches) if (t.identifier === stickTouchId) updateStick(t);
+          });
+          function resetStick() { stickTouchId = null; moveX = 0; moveY = 0; stickKnob.style.left = '35px'; stickKnob.style.top = '35px'; }
+          stickZone.addEventListener('touchend', resetStick);
+          stickZone.addEventListener('touchcancel', resetStick);
+          function updateStick(t) {
+            const rect = stickZone.getBoundingClientRect();
+            let dx = t.clientX - (rect.left + rect.width / 2);
+            let dy = t.clientY - (rect.top + rect.height / 2);
+            const maxR = 42, dist = Math.hypot(dx, dy);
+            if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+            stickKnob.style.left = `${35 + dx}px`;
+            stickKnob.style.top = `${35 + dy}px`;
+            moveX = dx / maxR; moveY = dy / maxR;
+            if (Math.abs(moveX) > 0.2 || Math.abs(moveY) > 0.2) aimAngle = Math.atan2(moveY, moveX);
+          }
+          const bindHold = (id, onDown, onUp) => {
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', (e) => { e.preventDefault(); onDown(); });
+            el.addEventListener('touchend', (e) => { e.preventDefault(); onUp(); });
+            el.addEventListener('mousedown', onDown);
+            el.addEventListener('mouseup', onUp);
+          };
+          bindHold('btnFire', () => {
+            const me = state?.players?.[myId];
+            if (me?.operatingLauncher) {
+              const enemyX = myTeam === 'red' ? 3360 : 240;
+              ws.send(JSON.stringify({ type: 'launcherFire', mode: 'sam', targetX: enemyX, targetY: 300 }));
+            } else firing = true;
+          }, () => firing = false);
+          bindHold('btnNuke', () => {
+            const me = state?.players?.[myId];
+            if (me?.operatingLauncher) {
+              const enemyX = myTeam === 'red' ? 3360 : 240;
+              ws.send(JSON.stringify({ type: 'launcherFire', mode: 'cruise', targetX: enemyX, targetY: 650 }));
+            } else altFiring = true;
+          }, () => altFiring = false);
+          document.getElementById('btnInteract').onclick = () => sendAction('interact');
+          document.getElementById('btnChute').onclick = () => sendAction('parachute');
+          document.getElementById('btnDodge').onclick = () => sendAction('dodge');
+          document.getElementById('btnSlot').onclick = () => {
+            slot = slot === 1 ? 2 : 1;
+            document.getElementById('btnSlot').textContent = slot === 1 ? 'GUN [1]' : 'RPG [2]';
+          };
+          document.getElementById('povBtn').onclick = () => {
+            povEnabled = !povEnabled;
+            document.getElementById('povBtn').textContent = `POV: ${povEnabled ? 'ON' : 'OFF'}`;
+          };
+          document.getElementById('shopBtn').onclick = () => document.getElementById('shopModal').classList.remove('hidden');
+          document.getElementById('closeShop').onclick = () => document.getElementById('shopModal').classList.add('hidden');
+          document.querySelectorAll('.shop-btn').forEach(b => b.onclick = () => sendAction('buy_upgrade', { upgrade: b.dataset.up }));
+          window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyE') sendAction('interact'); if (e.code === 'Space') sendAction('parachute'); if (e.code === 'ShiftLeft') sendAction('dodge'); });
+          window.addEventListener('keyup', e => { keys[e.code] = false; });
+          setInterval(() => {
+            if (!ws || ws.readyState !== 1 || !myId) return;
+            let kx = moveX, ky = moveY;
+            if (keys.KeyA || keys.ArrowLeft) kx = -1;
+            if (keys.KeyD || keys.ArrowRight) kx = 1;
+            if (keys.KeyW || keys.ArrowUp) ky = -1;
+            if (keys.KeyS || keys.ArrowDown) ky = 1;
+            ws.send(JSON.stringify({ type: 'input', moveX: kx, moveY: ky, jump: ky < -0.5, aimAngle, firing, altFiring, slot }));
+          }, 33);
+          function renderJetCockpitPOV(me, jet) {
+            const W = canvas.width, H = canvas.height, cx = W / 2, cy = H / 2;
+            const pitch = Math.sin(jet.angle);
+            const facing = Math.cos(jet.angle) >= 0 ? 1 : -1;
+            const horizonY = cy - pitch * (H * 0.45);
+            const roll = jet.dodgeTimer > 0 ? (18 - jet.dodgeTimer) * (Math.PI * 2 / 18) : 0;
+            ctx.save();
+            ctx.translate(cx, cy); ctx.rotate(roll); ctx.translate(-cx, -cy);
+            ctx.fillStyle = '#091b3a'; ctx.fillRect(-W, -H, W * 3, horizonY + H);
+            ctx.fillStyle = '#0a4a75'; ctx.fillRect(-W, horizonY, W * 3, H * 2);
+            const focal = W * 0.55;
+            const project = (wx, wy, depthOffset = 0) => {
+              const dx = (wx - jet.x) * facing;
+              if (dx <= 15) return null;
+              const scale = focal / dx;
+              return { sx: cx + depthOffset * scale, sy: horizonY + (wy - jet.y) * scale, scale, dist: dx };
+            };
+            for (const isl of [{ x1: 80, x2: 940, col: '#2d4c2b' }, { x1: 2660, x2: 3520, col: '#2d4c2b' }]) {
+              const p1 = project(facing > 0 ? isl.x1 : isl.x2, 720, -260);
+              const p2 = project(facing > 0 ? isl.x2 : isl.x1, 720, 260);
+              if (p1 || p2) {
+                const near = p1 || { sx: cx - 300, sy: horizonY + 120, scale: 1 };
+                ctx.fillStyle = isl.col;
+                ctx.fillRect(cx - 240 * near.scale, near.sy, 480 * near.scale, 90 * near.scale);
+              }
+            }
+            for (const tn of ['red', 'blue']) {
+              const t = state.teams[tn], p = project(t.hqX, 720);
+              if (p) {
+                const w = 120 * p.scale, h = 110 * p.scale;
+                ctx.fillStyle = '#242f40'; ctx.fillRect(p.sx - w / 2, p.sy - h, w, h);
+                ctx.strokeStyle = tn === 'red' ? '#ff6b6b' : '#4dabf7'; ctx.lineWidth = 2;
+                ctx.strokeRect(p.sx - w / 2, p.sy - h, w, h);
+                ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+                ctx.fillText(`${tn.toUpperCase()} HQ (${Math.round(p.dist)}m)`, p.sx, p.sy - h - 8);
+              }
+            }
+            for (const j of state.jets) {
+              if (!j.alive || j.id === jet.id) continue;
+              const p = project(j.x, j.y);
+              if (p) {
+                const sz = Math.max(8, 36 * p.scale);
+                ctx.strokeStyle = j.team === 'red' ? '#ff5c5c' : '#339af0'; ctx.lineWidth = 2;
+                ctx.strokeRect(p.sx - sz / 2, p.sy - sz / 2, sz, sz);
+                ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(p.sx, p.sy, sz * 0.25, 0, Math.PI * 2); ctx.fill();
+              }
+            }
+            let samAlert = false;
+            for (const pr of state.projectiles) {
+              if (pr.kind === 'sam' && pr.team !== myTeam) samAlert = true;
+              const p = project(pr.x, pr.y);
+              if (p) {
+                ctx.fillStyle = pr.kind === 'nuke' ? '#ff4d6d' : '#ffe066';
+                ctx.beginPath(); ctx.arc(p.sx, p.sy, Math.max(3, 8 * p.scale), 0, Math.PI * 2); ctx.fill();
+              }
+            }
+            ctx.restore();
+            ctx.strokeStyle = '#1b2638'; ctx.lineWidth = 14;
+            ctx.beginPath(); ctx.moveTo(0, H * 0.3); ctx.lineTo(W * 0.14, 0); ctx.moveTo(W, H * 0.3); ctx.lineTo(W * 0.86, 0); ctx.stroke();
+            ctx.strokeStyle = 'rgba(0, 255, 136, 0.75)'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(cx, cy, 28, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(cx - 45, cy); ctx.lineTo(cx - 18, cy); ctx.moveTo(cx + 18, cy); ctx.lineTo(cx + 45, cy); ctx.stroke();
+            ctx.fillStyle = '#00ff88'; ctx.font = 'bold 13px monospace'; ctx.textAlign = 'left';
+            ctx.fillText(`ALT: ${Math.max(0, Math.round(720 - jet.y))}m`, 22, cy - 20);
+            ctx.fillText(`SPD: ${Math.round(Math.hypot(jet.vx, jet.vy) * 45)}kts`, 22, cy);
+            ctx.fillText(`NUKES: ${jet.nukes}/2`, 22, cy + 20);
+            if (samAlert) {
+              ctx.fillStyle = '#ff3b3b'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center';
+              ctx.fillText('⚠ MISSILE LOCK — TAP DODGE! ⚠', cx, 85);
+            }
+          }
+          function render() {
+            requestAnimationFrame(render);
+            if (!state || !myId) return;
+            const me = state.players[myId];
+            const r = state.teams.red, b = state.teams.blue;
+            document.getElementById('redHp').textContent = `${r.hqHp}/${r.hqMaxHp}`;
+            document.getElementById('redBar').style.width = `${(r.hqHp / r.hqMaxHp) * 100}%`;
+            document.getElementById('blueHp').textContent = `${b.hqHp}/${b.hqMaxHp}`;
+            document.getElementById('blueBar').style.width = `${(b.hqHp / b.hqMaxHp) * 100}%`;
+            document.getElementById('infoTop').textContent = `Budget: $${state.teams[myTeam].budget}`;
+            document.getElementById('shopBudget').textContent = state.teams[myTeam].budget;
+            const myJet = me?.jetId ? state.jets.find(j => j.id === me.jetId) : null;
+            if (myJet && povEnabled) {
+              renderJetCockpitPOV(me, myJet);
+            } else {
+              if (me) {
+                camX += (Math.max(0, Math.min(3600 - canvas.width, me.x - canvas.width / 2)) - camX) * 0.15;
+                camY += (Math.max(-100, Math.min(900 - canvas.height, me.y - canvas.height * 0.55)) - camY) * 0.15;
+              }
+              ctx.fillStyle = '#0c1c36'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.save(); ctx.translate(-camX, -camY);
+              ctx.fillStyle = '#0e4a73'; ctx.fillRect(0, 770, 3600, 300);
+              ctx.fillStyle = '#2d4c2b'; ctx.fillRect(80, 720, 860, 120); ctx.fillRect(2660, 720, 860, 120);
+              for (const tn of ['red', 'blue']) {
+                const t = state.teams[tn];
+                ctx.fillStyle = '#242f40'; ctx.fillRect(t.hqX - 60, 610, 120, 110);
+                ctx.strokeStyle = tn === 'red' ? '#ff6b6b' : '#4dabf7'; ctx.lineWidth = 3;
+                ctx.strokeRect(t.hqX - 60, 610, 120, 110);
+                ctx.fillStyle = '#ffd166'; ctx.fillRect(t.launcherX - 20, 698, 40, 22);
+              }
+              for (const j of state.jets) {
+                if (!j.alive) continue;
+                ctx.save(); ctx.translate(j.x, j.y); ctx.rotate(j.angle);
+                ctx.fillStyle = j.team === 'red' ? '#ff5c5c' : '#339af0';
+                ctx.beginPath(); ctx.moveTo(26, 0); ctx.lineTo(-16, -12); ctx.lineTo(-16, 12); ctx.closePath(); ctx.fill();
+                ctx.restore();
+              }
+              for (const p of Object.values(state.players)) {
+                if (!p.alive || p.jetId) continue;
+                if (p.parachute) { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y - 20, 16, Math.PI, 0); ctx.stroke(); }
+                ctx.fillStyle = p.team === 'red' ? '#ff8787' : '#74c0fc';
+                ctx.fillRect(p.x - 7, p.y - 14, 14, 28);
+              }
+              for (const pr of state.projectiles) {
+                ctx.fillStyle = pr.kind === 'nuke' ? '#ff4d6d' : '#ffe066';
+                ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.kind === 'nuke' ? 8 : 4, 0, Math.PI * 2); ctx.fill();
+              }
+              ctx.restore();
+            }
+            if (state.winner) {
+              ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.fillStyle = '#ffd166'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center';
+              ctx.fillText(`${state.winner.toUpperCase()} WINS!`, canvas.width / 2, canvas.height / 2);
+            }
+          }
+          render();
+          </script>
+          </body>
+          </html>
+          EOF
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IslandFrontier-ShamilP-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
