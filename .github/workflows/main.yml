@@ -56,8 +56,8 @@ jobs:
                   applicationId "com.islandfrontier.game"
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
+                  versionCode 2
+                  versionName "2.0"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -367,7 +367,7 @@ jobs:
                       if (t.ciwsLv > 0 && t.ciwsCd <= 0) {
                           val threat = projectiles.firstOrNull { (it.kind == "nuke" || it.kind == "cruise") && it.team == enemy && hypot(it.x - t.hqX, it.y - t.hqY) < 280 }
                           if (threat != null) {
-                              explosions.add(Explosion(threat.x, threat.y, 35.0, "#38ef7d"))
+                              explosions.add(Explosion(threat.x, threat.y, 40.0, "#38ef7d"))
                               projectiles.remove(threat)
                               t.ciwsCd = max(35, 95 - t.ciwsLv * 25)
                               killfeed.add(0, Feed("${name.uppercase()} CIWS intercepted ${threat.kind.uppercase()}!", "#38ef7d"))
@@ -432,7 +432,7 @@ jobs:
                       val floor = gy - 14
                       if (jet.y >= floor) {
                           if (floor == SEA_Y - 14 || hypot(jet.vx, jet.vy) > 6.5) {
-                              explosions.add(Explosion(jet.x, jet.y, 70.0, "#ff9f1c"))
+                              explosions.add(Explosion(jet.x, jet.y, 75.0, "#ff9f1c"))
                               jet.alive = false; jet.respawnTimer = 750
                               listOfNotNull(jet.pilotId, jet.passengerId).forEach { sid ->
                                   players[sid]?.let { ejectPlayer(it, jet, false); it.hp = 0; it.alive = false; it.respawnTimer = 90 }
@@ -509,7 +509,7 @@ jobs:
                           val dmg = if (pr.kind == "bullet" || pr.kind == "rpg") pr.hqDamage else pr.damage
                           damageHQ(enemy, dmg, pr.team)
                           if (pr.kind == "nuke" || pr.kind == "cruise") {
-                              explosions.add(Explosion(pr.x, pr.y, if (pr.kind == "nuke") 140.0 else 95.0, "#ff4d6d"))
+                              explosions.add(Explosion(pr.x, pr.y, if (pr.kind == "nuke") 150.0 else 100.0, "#ff4d6d"))
                               killfeed.add(0, Feed("${pr.team.uppercase()} hit Enemy HQ with ${pr.kind.uppercase()}!", "#ff9f1c"))
                           }
                           hit = true
@@ -522,7 +522,7 @@ jobs:
                                   jet.hp -= pr.damage; hit = true
                                   if (jet.hp <= 0) {
                                       jet.alive = false; jet.respawnTimer = 750
-                                      explosions.add(Explosion(jet.x, jet.y, 75.0, "#ff9f1c"))
+                                      explosions.add(Explosion(jet.x, jet.y, 85.0, "#ff9f1c"))
                                       teams[pr.team]!!.budget += 200
                                       val shooter = pr.ownerId?.let { players[it] }
                                       if (shooter != null && shooter.ejectedTimer > 0 && pr.kind == "rpg") {
@@ -597,15 +597,15 @@ jobs:
                       players.values.forEach { p ->
                           put(p.id, JSONObject().apply {
                               put("id", p.id); put("name", p.name); put("team", p.team)
-                              put("x", p.x); put("y", p.y); put("hp", p.hp); put("alive", p.alive)
+                              put("x", p.x); put("y", p.y); put("vx", p.vx); put("hp", p.hp); put("alive", p.alive)
                               put("parachute", p.parachute); put("jetId", p.jetId ?: JSONObject.NULL)
-                              put("operatingLauncher", p.operatingLauncher); put("slot", p.slot)
+                              put("operatingLauncher", p.operatingLauncher); put("slot", p.slot); put("aimAngle", p.aimAngle)
                           })
                       }
                   })
                   st.put("projectiles", JSONArray().apply {
                       projectiles.forEach { pr ->
-                          put(JSONObject().apply { put("kind", pr.kind); put("team", pr.team); put("x", pr.x); put("y", pr.y) })
+                          put(JSONObject().apply { put("kind", pr.kind); put("team", pr.team); put("x", pr.x); put("y", pr.y); put("vx", pr.vx); put("vy", pr.vy) })
                       }
                   })
                   st.put("explosions", JSONArray().apply {
@@ -840,58 +840,63 @@ jobs:
               body { background: #060c18; color: #eef6ff; font-family: system-ui, sans-serif; overflow: hidden; touch-action: none; }
               canvas { display: block; width: 100vw; height: 100vh; }
               .modal {
-                position: fixed; inset: 0; background: radial-gradient(circle, #10203d 0%, #050a14 100%);
+                position: fixed; inset: 0;
+                background: linear-gradient(180deg, #0b1a36 0%, #162e54 55%, #071124 100%);
                 display: flex; flex-direction: column; align-items: center; justify-content: center;
                 z-index: 30; padding: 18px; text-align: center;
               }
               .hidden { display: none !important; }
-              h1 { font-size: 32px; color: #ffd166; margin-bottom: 4px; letter-spacing: 2px; }
+              h1 { font-size: 34px; color: #ffd166; text-shadow: 0 3px 16px rgba(255,159,28,0.6); margin-bottom: 4px; letter-spacing: 2px; }
               .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 7px 0; }
               input, select, button {
                 font-size: 14px; padding: 10px 14px; border-radius: 8px;
-                border: 1px solid #325184; background: #0d1930; color: #fff;
+                border: 1px solid #3c5f99; background: rgba(13,25,48,0.9); color: #fff;
               }
-              .btn-host { background: linear-gradient(135deg, #00b4d8, #0077b6); border: none; font-weight: 700; }
-              .btn-join { background: linear-gradient(135deg, #ff6b6b, #ff9f1c); border: none; font-weight: 700; }
+              .btn-host { background: linear-gradient(135deg, #00b4d8, #0077b6); border: none; font-weight: 800; box-shadow: 0 4px 14px rgba(0,180,216,0.4); }
+              .btn-join { background: linear-gradient(135deg, #ff6b6b, #ff9f1c); border: none; font-weight: 800; box-shadow: 0 4px 14px rgba(255,107,107,0.4); }
               #hud {
                 position: fixed; top: 8px; left: 10px; right: 10px;
                 display: flex; justify-content: space-between; pointer-events: none; z-index: 10; font-size: 11px;
               }
-              .hud-box { background: rgba(6,12,24,0.75); border: 1px solid rgba(0,240,255,0.28); border-radius: 8px; padding: 5px 9px; pointer-events: auto; }
-              .bar-bg { width: 115px; height: 7px; background: #1c2538; border-radius: 4px; overflow: hidden; margin-top: 3px; }
-              .bar-fill { height: 100%; }
+              .hud-box { background: rgba(6,12,24,0.78); backdrop-filter: blur(4px); border: 1px solid rgba(0,240,255,0.32); border-radius: 8px; padding: 5px 10px; pointer-events: auto; }
+              .bar-bg { width: 120px; height: 8px; background: #1c2538; border-radius: 4px; overflow: hidden; margin-top: 3px; }
+              .bar-fill { height: 100%; transition: width 0.15s; }
               #touchUI { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
               #stickZone {
-                position: fixed; bottom: 18px; left: 18px; width: 120px; height: 120px;
-                border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(0,240,255,0.35);
+                position: fixed; bottom: 18px; left: 18px; width: 122px; height: 122px;
+                border-radius: 50%; background: rgba(10,20,40,0.45); border: 2px solid rgba(0,240,255,0.45);
                 pointer-events: auto;
               }
               #stickKnob {
-                position: absolute; width: 46px; height: 46px; border-radius: 50%;
-                background: rgba(0,240,255,0.55); top: 35px; left: 35px;
+                position: absolute; width: 48px; height: 48px; border-radius: 50%;
+                background: radial-gradient(circle, #8ceeff, #0096c7); top: 35px; left: 35px;
+                box-shadow: 0 0 12px rgba(0,240,255,0.6);
               }
               #actionBtns {
                 position: fixed; bottom: 16px; right: 16px;
-                display: grid; grid-template-columns: repeat(3, 62px); gap: 8px; pointer-events: auto;
+                display: grid; grid-template-columns: repeat(3, 66px); gap: 8px; pointer-events: auto;
               }
               .tbtn {
-                height: 48px; border-radius: 10px; font-size: 11px; font-weight: 700;
-                background: rgba(15, 28, 54, 0.78); border: 1px solid rgba(0,240,255,0.45); color: #d8f3ff;
+                height: 48px; border-radius: 10px; font-size: 11px; font-weight: 800;
+                background: rgba(15, 28, 54, 0.82); border: 1px solid rgba(0,240,255,0.45); color: #d8f3ff;
               }
-              .tbtn.fire { background: rgba(255, 77, 109, 0.78); border-color: #ff8fa3; }
-              .tbtn.nuke { background: rgba(255, 159, 28, 0.8); border-color: #ffd166; }
+              .tbtn.fire { background: linear-gradient(135deg, #e63946, #ff4d6d); border-color: #ff8fa3; }
+              .tbtn.nuke { background: linear-gradient(135deg, #f77f00, #fcbf49); border-color: #ffd166; color: #1d1200; }
               #shopModal, #creditsModal {
                 position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
                 background: rgba(10, 18, 36, 0.96); border: 2px solid #00f0ff; border-radius: 12px;
-                padding: 16px 20px; width: 310px; z-index: 40; text-align: center;
+                padding: 16px 20px; width: 320px; z-index: 40; text-align: center;
               }
               .shop-btn { display: flex; justify-content: space-between; width: 100%; margin: 6px 0; padding: 9px; font-size: 13px; }
+              #killfeed {
+                position: fixed; top: 64px; right: 12px; text-align: right; font-size: 11px; font-weight: 700; pointer-events: none; z-index: 12;
+              }
             </style>
           </head>
           <body>
           <div id="lobby" class="modal">
             <h1>ISLAND FRONTIER</h1>
-            <p style="font-size:12px;color:#8ceeff;margin-bottom:8px">Created by <b>Shamil. P</b> • Wi-Fi Multiplayer • Jet POV</p>
+            <p style="font-size:12px;color:#8ceeff;margin-bottom:10px">Created by <b>Shamil. P</b> • Wi-Fi Warfare • Jet Cockpit POV</p>
             <div class="row">
               <input id="nameInput" placeholder="Callsign" maxlength="14" value="Shamil. P" />
               <select id="teamSelect">
@@ -908,38 +913,44 @@ jobs:
             <div class="row"><button id="creditsBtn">CREDITS</button></div>
             <p id="hostInfo" style="font-size:12px;color:#38ef7d;margin-top:6px"></p>
           </div>
+
           <div id="creditsModal" class="hidden">
             <h2 style="color:#ffd166;margin-bottom:10px">CREDITS</h2>
             <p style="font-size:14px;color:#9cb3d9;margin-bottom:6px">Game Creator &amp; Lead Designer:</p>
             <p id="creatorDisplay" style="font-size:24px;font-weight:800;color:#00f0ff;margin-bottom:14px"></p>
-            <p style="font-size:12px;color:#9cb3d9;margin-bottom:14px">Island Frontier — Android WLAN Edition</p>
+            <p style="font-size:12px;color:#9cb3d9;margin-bottom:14px">Island Frontier v2.0 — Android WLAN Edition</p>
             <button id="closeCredits">Close</button>
           </div>
+
           <div id="hud" class="hidden">
             <div class="hud-box">
-              <div style="color:#ff6b6b;font-weight:700">RED HQ <span id="redHp">2000</span></div>
-              <div class="bar-bg"><div id="redBar" class="bar-fill" style="background:#ff6b6b;width:100%"></div></div>
+              <div style="color:#ff6b6b;font-weight:800">RED HQ <span id="redHp">2000</span></div>
+              <div class="bar-bg"><div id="redBar" class="bar-fill" style="background:linear-gradient(90deg,#e63946,#ff758f);width:100%"></div></div>
             </div>
             <div class="hud-box" style="text-align:center">
-              <div id="infoTop" style="color:#ffd166;font-weight:700">Budget: $1200</div>
+              <div id="infoTop" style="color:#ffd166;font-weight:800">Budget: $1200</div>
               <div id="ipTag" style="font-size:10px;color:#8ceeff"></div>
               <button id="shopBtn" style="padding:3px 8px;font-size:11px;margin-top:3px">HQ Upgrades</button>
               <button id="povBtn" style="padding:3px 8px;font-size:11px;margin-top:3px">POV: ON</button>
             </div>
             <div class="hud-box">
-              <div style="color:#4dabf7;font-weight:700">BLUE HQ <span id="blueHp">2000</span></div>
-              <div class="bar-bg"><div id="blueBar" class="bar-fill" style="background:#4dabf7;width:100%"></div></div>
+              <div style="color:#4dabf7;font-weight:800">BLUE HQ <span id="blueHp">2000</span></div>
+              <div class="bar-bg"><div id="blueBar" class="bar-fill" style="background:linear-gradient(90deg,#339af0,#74c0fc);width:100%"></div></div>
             </div>
           </div>
+
+          <div id="killfeed"></div>
+
           <div id="shopModal" class="hidden">
             <h3 style="color:#00f0ff;margin-bottom:6px">HQ Security Upgrades</h3>
             <p style="font-size:12px;color:#ffd166;margin-bottom:8px">Budget: $<span id="shopBudget">0</span></p>
-            <button class="shop-btn" data-up="armor"><span>Bunker Armor (+400 HP)</span><span>$300</span></button>
-            <button class="shop-btn" data-up="flak"><span>Auto-AA Flak Turret</span><span>$400</span></button>
-            <button class="shop-btn" data-up="ciws"><span>CIWS Missile Shield</span><span>$450</span></button>
-            <button class="shop-btn" data-up="repair"><span>Repair Nanobots</span><span>$350</span></button>
+            <button class="shop-btn" data-up="armor"><span>🛡 Bunker Armor (+400 HP)</span><span>$300</span></button>
+            <button class="shop-btn" data-up="flak"><span>🔫 Auto-AA Flak Turret</span><span>$400</span></button>
+            <button class="shop-btn" data-up="ciws"><span>🚀 CIWS Missile Shield</span><span>$450</span></button>
+            <button class="shop-btn" data-up="repair"><span>🔧 Repair Nanobots</span><span>$350</span></button>
             <button id="closeShop" style="width:100%;margin-top:6px">Close</button>
           </div>
+
           <div id="touchUI" class="hidden">
             <div id="stickZone"><div id="stickKnob"></div></div>
             <div id="actionBtns">
@@ -951,22 +962,48 @@ jobs:
               <button class="tbtn fire" id="btnFire">FIRE</button>
             </div>
           </div>
+
           <canvas id="canvas"></canvas>
+
           <script>
           const CREATOR_NAME = "Shamil. P";
           document.getElementById('creatorDisplay').textContent = CREATOR_NAME;
           document.getElementById('creditsBtn').onclick = () => document.getElementById('creditsModal').classList.remove('hidden');
           document.getElementById('closeCredits').onclick = () => document.getElementById('creditsModal').classList.add('hidden');
+
           const canvas = document.getElementById('canvas');
           const ctx = canvas.getContext('2d');
           function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
           window.addEventListener('resize', resize);
           resize();
+
+          // Web Audio SFX Synth
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          let actx = null;
+          function sfx(f1, f2, dur, type = 'sawtooth', vol = 0.06) {
+            try {
+              if (!actx) actx = new AudioCtx();
+              if (actx.state === 'suspended') actx.resume();
+              const o = actx.createOscillator(), g = actx.createGain();
+              o.type = type; o.frequency.setValueAtTime(f1, actx.currentTime);
+              o.frequency.exponentialRampToValueAtTime(Math.max(25, f2), actx.currentTime + dur);
+              g.gain.setValueAtTime(vol, actx.currentTime);
+              g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+              o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+            } catch {}
+          }
+
           let ws = null, myId = null, myTeam = 'red', state = null;
-          let povEnabled = true;
-          let slot = 1, moveX = 0, moveY = 0, firing = false, altFiring = false;
-          let aimAngle = 0, camX = 0, camY = 300;
-          const keys = {};
+          let povEnabled = true, slot = 1, moveX = 0, moveY = 0, firing = false, altFiring = false;
+          let aimAngle = 0, camX = 0, camY = 300, frame = 0, shake = 0;
+          const keys = {}, particles = [];
+          const clouds = Array.from({ length: 18 }, (_, i) => ({ x: i * 220, y: 80 + (i % 5) * 65, w: 90 + (i % 3) * 40, spd: 0.25 + (i % 4) * 0.1 }));
+
+          function addParticle(x, y, vx, vy, r, color, life = 18) {
+            if (particles.length > 260) particles.shift();
+            particles.push({ x, y, vx, vy, r, color, life, max: life });
+          }
+
           function connectWS(hostIp) {
             const ip = hostIp || location.hostname || '127.0.0.1';
             ws = new WebSocket(`ws://${ip}:3000`);
@@ -985,11 +1022,19 @@ jobs:
                 document.getElementById('hud').classList.remove('hidden');
                 document.getElementById('touchUI').classList.remove('hidden');
               }
-              if (msg.type === 'state') state = msg.state;
+              if (msg.type === 'state') {
+                const prevExp = state?.explosions?.length || 0;
+                state = msg.state;
+                if ((state.explosions?.length || 0) > prevExp) {
+                  shake = 10; sfx(120, 30, 0.3, 'sawtooth', 0.12);
+                }
+              }
             };
             ws.onerror = () => alert('Could not connect to Wi-Fi Host at ' + ip + ':3000');
           }
+
           document.getElementById('hostBtn').onclick = () => {
+            sfx(440, 660, 0.1, 'sine', 0.05);
             let ip = '127.0.0.1';
             if (window.AndroidBridge) ip = window.AndroidBridge.startHostServer();
             document.getElementById('hostInfo').textContent = `Hosting on Wi-Fi IP: ${ip}`;
@@ -997,6 +1042,7 @@ jobs:
             setTimeout(() => connectWS(ip), 250);
           };
           document.getElementById('joinBtn').onclick = () => {
+            sfx(440, 660, 0.1, 'sine', 0.05);
             const ip = document.getElementById('ipInput').value.trim();
             if (!ip) return alert('Enter the Host phone Wi-Fi IP!');
             connectWS(ip);
@@ -1004,6 +1050,7 @@ jobs:
           function sendAction(action, extra = {}) {
             if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'action', action, ...extra }));
           }
+
           const stickZone = document.getElementById('stickZone');
           const stickKnob = document.getElementById('stickKnob');
           let stickTouchId = null;
@@ -1020,11 +1067,11 @@ jobs:
             let dy = t.clientY - (rect.top + rect.height / 2);
             const maxR = 42, dist = Math.hypot(dx, dy);
             if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
-            stickKnob.style.left = `${35 + dx}px`;
-            stickKnob.style.top = `${35 + dy}px`;
+            stickKnob.style.left = `${35 + dx}px`; stickKnob.style.top = `${35 + dy}px`;
             moveX = dx / maxR; moveY = dy / maxR;
             if (Math.abs(moveX) > 0.2 || Math.abs(moveY) > 0.2) aimAngle = Math.atan2(moveY, moveX);
           }
+
           const bindHold = (id, onDown, onUp) => {
             const el = document.getElementById(id);
             el.addEventListener('touchstart', (e) => { e.preventDefault(); onDown(); });
@@ -1037,18 +1084,22 @@ jobs:
             if (me?.operatingLauncher) {
               const enemyX = myTeam === 'red' ? 3360 : 240;
               ws.send(JSON.stringify({ type: 'launcherFire', mode: 'sam', targetX: enemyX, targetY: 300 }));
-            } else firing = true;
+              sfx(520, 140, 0.25, 'sawtooth', 0.09);
+            } else { firing = true; sfx(420, 180, 0.06, 'square', 0.04); }
           }, () => firing = false);
+
           bindHold('btnNuke', () => {
             const me = state?.players?.[myId];
             if (me?.operatingLauncher) {
               const enemyX = myTeam === 'red' ? 3360 : 240;
               ws.send(JSON.stringify({ type: 'launcherFire', mode: 'cruise', targetX: enemyX, targetY: 650 }));
-            } else altFiring = true;
+              sfx(260, 80, 0.35, 'sawtooth', 0.1);
+            } else { altFiring = true; sfx(300, 90, 0.2, 'triangle', 0.08); }
           }, () => altFiring = false);
+
           document.getElementById('btnInteract').onclick = () => sendAction('interact');
           document.getElementById('btnChute').onclick = () => sendAction('parachute');
-          document.getElementById('btnDodge').onclick = () => sendAction('dodge');
+          document.getElementById('btnDodge').onclick = () => { sendAction('dodge'); sfx(280, 720, 0.18, 'sine', 0.06); };
           document.getElementById('btnSlot').onclick = () => {
             slot = slot === 1 ? 2 : 1;
             document.getElementById('btnSlot').textContent = slot === 1 ? 'GUN [1]' : 'RPG [2]';
@@ -1060,8 +1111,10 @@ jobs:
           document.getElementById('shopBtn').onclick = () => document.getElementById('shopModal').classList.remove('hidden');
           document.getElementById('closeShop').onclick = () => document.getElementById('shopModal').classList.add('hidden');
           document.querySelectorAll('.shop-btn').forEach(b => b.onclick = () => sendAction('buy_upgrade', { upgrade: b.dataset.up }));
+
           window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyE') sendAction('interact'); if (e.code === 'Space') sendAction('parachute'); if (e.code === 'ShiftLeft') sendAction('dodge'); });
           window.addEventListener('keyup', e => { keys[e.code] = false; });
+
           setInterval(() => {
             if (!ws || ws.readyState !== 1 || !myId) return;
             let kx = moveX, ky = moveY;
@@ -1071,79 +1124,379 @@ jobs:
             if (keys.KeyS || keys.ArrowDown) ky = 1;
             ws.send(JSON.stringify({ type: 'input', moveX: kx, moveY: ky, jump: ky < -0.5, aimAngle, firing, altFiring, slot }));
           }, 33);
+
+          // === DETAILED 2D ART HELPERS ===
+          function drawPalm(x, y, scale = 1) {
+            ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+            ctx.strokeStyle = '#5c3d2e'; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(6, -24, 2, -46); ctx.stroke();
+            ctx.fillStyle = '#2d6a4f';
+            for (let a = -2.4; a <= 0.8; a += 0.75) {
+              ctx.beginPath(); ctx.ellipse(2 + Math.cos(a) * 14, -46 + Math.sin(a) * 9, 15, 4, a, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.restore();
+          }
+
+          function drawIsland(x1, x2, isRed) {
+            // Distant mountain silhouette
+            ctx.fillStyle = '#1b3556';
+            ctx.beginPath();
+            ctx.moveTo(x1 + 30, 720);
+            ctx.lineTo(x1 + 210, 565); ctx.lineTo(x1 + 390, 650);
+            ctx.lineTo(x1 + 590, 540); ctx.lineTo(x2 - 40, 720);
+            ctx.closePath(); ctx.fill();
+
+            // Rock base & grass top
+            const rockGrad = ctx.createLinearGradient(0, 720, 0, 840);
+            rockGrad.addColorStop(0, '#5c4b3b'); rockGrad.addColorStop(1, '#261e17');
+            ctx.fillStyle = rockGrad;
+            ctx.beginPath();
+            ctx.moveTo(x1 - 25, 840); ctx.lineTo(x1, 720); ctx.lineTo(x2, 720); ctx.lineTo(x2 + 25, 840);
+            ctx.closePath(); ctx.fill();
+
+            ctx.fillStyle = '#386641';
+            ctx.fillRect(x1, 718, x2 - x1, 14);
+            ctx.fillStyle = '#6a994e';
+            ctx.fillRect(x1, 716, x2 - x1, 5);
+
+            // Sandy beaches
+            ctx.fillStyle = '#e9c46a';
+            ctx.fillRect(x1 - 6, 720, 28, 12); ctx.fillRect(x2 - 22, 720, 28, 12);
+
+            // Palm trees
+            drawPalm(x1 + 55, 718, 0.9);
+            drawPalm(x2 - 55, 718, 0.85);
+
+            // Airfield Runway with dashed line & blinking lights
+            const rx = isRed ? 520 : 2700;
+            ctx.fillStyle = '#2b2d42';
+            ctx.fillRect(rx, 715, 400, 10);
+            ctx.fillStyle = '#edf2f4';
+            for (let lx = rx + 18; lx < rx + 380; lx += 36) ctx.fillRect(lx, 718, 18, 2);
+            ctx.fillStyle = (frame % 30 < 15) ? '#ffd166' : '#f77f00';
+            for (let lx = rx + 10; lx <= rx + 390; lx += 76) {
+              ctx.beginPath(); ctx.arc(lx, 715, 2.5, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+
+          function drawHQ(t, tn) {
+            const isRed = tn === 'red';
+            const accent = isRed ? '#ff4d6d' : '#339af0';
+            const x = t.hqX, y = 720;
+
+            // Main Bunker Silhouette
+            const grad = ctx.createLinearGradient(x - 65, y - 115, x + 65, y);
+            grad.addColorStop(0, '#3a4759'); grad.addColorStop(1, '#1c2430');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(x - 70, y); ctx.lineTo(x - 58, y - 105);
+            ctx.lineTo(x + 58, y - 105); ctx.lineTo(x + 70, y);
+            ctx.closePath(); ctx.fill();
+
+            // Armor plating upgrade visual
+            if (t.upgrades.armor > 0) {
+              ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2 + t.upgrades.armor * 1.5;
+              ctx.strokeRect(x - 62, y - 102, 124, 98);
+            }
+
+            // Glowing command windows & blast door
+            ctx.fillStyle = accent;
+            ctx.fillRect(x - 42, y - 82, 84, 14);
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(x - 22, y - 48, 44, 48);
+            ctx.strokeStyle = accent; ctx.lineWidth = 2;
+            ctx.strokeRect(x - 22, y - 48, 44, 48);
+
+            // Spinning Radar Dish on Roof
+            const radW = Math.max(4, Math.abs(Math.cos(frame * 0.06)) * 22);
+            ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(x + 28, y - 105); ctx.lineTo(x + 28, y - 125); ctx.stroke();
+            ctx.beginPath(); ctx.ellipse(x + 28, y - 128, radW, 7, -0.3, 0, Math.PI * 2); ctx.stroke();
+
+            // Flak Turret on roof
+            if (t.upgrades.flak > 0) {
+              ctx.fillStyle = '#ffd166';
+              ctx.fillRect(x - 36, y - 118, 22, 13);
+              ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3;
+              ctx.beginPath(); ctx.moveTo(x - 25, y - 114); ctx.lineTo(x - 25 + (isRed ? 18 : -18), y - 132); ctx.stroke();
+            }
+            // CIWS Dome shield aura
+            if (t.upgrades.ciws > 0) {
+              ctx.strokeStyle = 'rgba(56, 239, 125, 0.45)'; ctx.lineWidth = 2;
+              ctx.setLineDash([6, 6]);
+              ctx.beginPath(); ctx.arc(x, y - 55, 88, Math.PI, 0); ctx.stroke();
+              ctx.setLineDash([]);
+            }
+
+            // HQ Label
+            ctx.fillStyle = accent; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(`${tn.toUpperCase()} HQ`, x, y - 140);
+
+            // Missile Launcher TEL Platform
+            const lx = t.launcherX;
+            ctx.fillStyle = '#334155'; ctx.fillRect(lx - 26, y - 18, 52, 18);
+            ctx.fillStyle = '#1e293b';
+            for (let wx = lx - 18; wx <= lx + 18; wx += 12) {
+              ctx.beginPath(); ctx.arc(wx, y - 4, 5, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.save(); ctx.translate(lx, y - 18); ctx.rotate(isRed ? -0.65 : -2.49);
+            ctx.fillStyle = '#64748b'; ctx.fillRect(0, -6, 36, 12);
+            ctx.fillStyle = t.launcherCd <= 0 ? '#ffd166' : '#ef4444';
+            ctx.fillRect(28, -4, 10, 8);
+            ctx.restore();
+            ctx.fillStyle = '#ffd166'; ctx.font = 'bold 10px sans-serif';
+            ctx.fillText(t.launcherCd <= 0 ? 'SAM/ICBM READY' : 'RELOADING...', lx, y - 48);
+          }
+
+          function drawJetSide(j) {
+            const isRed = j.team === 'red';
+            const bodyCol = isRed ? '#d90429' : '#1d4ed8';
+            const wingCol = isRed ? '#8d0801' : '#1e3a8a';
+            const spd = Math.hypot(j.vx, j.vy);
+
+            ctx.save();
+            ctx.translate(j.x, j.y);
+            ctx.rotate(j.angle);
+            if (Math.cos(j.angle) < 0) ctx.scale(1, -1); // Keep canopy upright when flying left
+
+            // Reflex Dodge shield ring
+            if (j.dodgeTimer > 0) {
+              ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.5;
+              ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.stroke();
+            }
+
+            // Afterburner Flame
+            if (spd > 1.5) {
+              const flameLen = 14 + Math.random() * 14 + (j.dodgeTimer > 0 ? 18 : 0);
+              const fGrad = ctx.createLinearGradient(-22, 0, -22 - flameLen, 0);
+              fGrad.addColorStop(0, '#fff'); fGrad.addColorStop(0.4, '#ffbe0b'); fGrad.addColorStop(1, 'rgba(255,0,0,0)');
+              ctx.fillStyle = fGrad;
+              ctx.beginPath(); ctx.moveTo(-20, -4); ctx.lineTo(-20 - flameLen, 0); ctx.lineTo(-20, 4); ctx.closePath(); ctx.fill();
+            }
+
+            // Tail Fin
+            ctx.fillStyle = wingCol;
+            ctx.beginPath(); ctx.moveTo(-12, -3); ctx.lineTo(-24, -17); ctx.lineTo(-17, -17); ctx.lineTo(-4, -3); ctx.closePath(); ctx.fill();
+
+            // Fuselage
+            ctx.fillStyle = bodyCol;
+            ctx.beginPath();
+            ctx.moveTo(32, 1); ctx.lineTo(10, -6); ctx.lineTo(-22, -5);
+            ctx.lineTo(-24, 4); ctx.lineTo(14, 5);
+            ctx.closePath(); ctx.fill();
+
+            // Swept Wing
+            ctx.fillStyle = wingCol;
+            ctx.beginPath(); ctx.moveTo(6, 1); ctx.lineTo(-14, 11); ctx.lineTo(-18, 2); ctx.closePath(); ctx.fill();
+
+            // Tinted Cockpit Canopy
+            ctx.fillStyle = '#72efdd';
+            ctx.beginPath(); ctx.ellipse(9, -4, 9, 4, 0.12, Math.PI, 0); ctx.fill();
+
+            // Visible Nukes under wing!
+            for (let n = 0; n < j.nukes; n++) {
+              ctx.fillStyle = '#ffd166';
+              ctx.fillRect(-4 + n * 8, 5, 7, 4);
+              ctx.fillStyle = '#ff4d6d';
+              ctx.fillRect(2 + n * 8, 5, 2, 4);
+            }
+            ctx.restore();
+
+            // Jet HP Bar when damaged
+            if (j.hp < 120) {
+              ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(j.x - 18, j.y - 28, 36, 4);
+              ctx.fillStyle = '#38ef7d'; ctx.fillRect(j.x - 18, j.y - 28, 36 * (j.hp / 120), 4);
+            }
+          }
+
+          function drawSoldier(p) {
+            const isRed = p.team === 'red';
+            const facing = Math.cos(p.aimAngle || 0) >= 0 ? 1 : -1;
+
+            // Parachute canopy
+            if (p.parachute) {
+              ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.2;
+              ctx.beginPath(); ctx.moveTo(p.x - 19, p.y - 24); ctx.lineTo(p.x, p.y - 4);
+              ctx.moveTo(p.x + 19, p.y - 24); ctx.lineTo(p.x, p.y - 4);
+              ctx.moveTo(p.x, p.y - 28); ctx.lineTo(p.x, p.y - 4); ctx.stroke();
+              ctx.fillStyle = isRed ? '#e63946' : '#2563eb';
+              ctx.beginPath(); ctx.arc(p.x, p.y - 24, 20, Math.PI, 0); ctx.fill();
+              ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.stroke();
+            }
+
+            ctx.save(); ctx.translate(p.x, p.y);
+            // Animated legs
+            const walk = Math.abs(p.vx || 0) > 0.3 ? Math.sin(frame * 0.4) * 5 : 0;
+            ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 3.5;
+            ctx.beginPath(); ctx.moveTo(-2, 6); ctx.lineTo(-3 + walk, 15);
+            ctx.moveTo(2, 6); ctx.lineTo(3 - walk, 15); ctx.stroke();
+
+            // Tactical Vest Body
+            ctx.fillStyle = isRed ? '#dc2626' : '#2563eb';
+            ctx.fillRect(-5, -6, 10, 13);
+            ctx.fillStyle = '#334155'; ctx.fillRect(-5, -2, 10, 7); // Armor plate
+
+            // Helmet + Visor
+            ctx.fillStyle = '#475569';
+            ctx.beginPath(); ctx.arc(0, -10, 5.5, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#00f0ff';
+            ctx.fillRect(facing > 0 ? 1 : -5, -12, 4, 3);
+
+            // Weapon (Rifle or AA-RPG)
+            ctx.rotate(p.aimAngle || 0);
+            if (p.slot === 2) {
+              ctx.fillStyle = '#3f6212'; ctx.fillRect(-6, -3, 22, 5); // RPG tube
+              ctx.fillStyle = '#f59e0b'; ctx.fillRect(14, -3, 5, 5);  // Warhead tip
+            } else {
+              ctx.fillStyle = '#0f172a'; ctx.fillRect(0, -2, 15, 3);   // Assault Rifle
+            }
+            ctx.restore();
+
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(p.name, p.x, p.y - 22);
+          }
+
+          // === FIRST-PERSON FIGHTER JET COCKPIT POV RENDERER ===
           function renderJetCockpitPOV(me, jet) {
             const W = canvas.width, H = canvas.height, cx = W / 2, cy = H / 2;
             const pitch = Math.sin(jet.angle);
             const facing = Math.cos(jet.angle) >= 0 ? 1 : -1;
-            const horizonY = cy - pitch * (H * 0.45);
+            const horizonY = cy - pitch * (H * 0.48);
             const roll = jet.dodgeTimer > 0 ? (18 - jet.dodgeTimer) * (Math.PI * 2 / 18) : 0;
+
             ctx.save();
             ctx.translate(cx, cy); ctx.rotate(roll); ctx.translate(-cx, -cy);
-            ctx.fillStyle = '#091b3a'; ctx.fillRect(-W, -H, W * 3, horizonY + H);
-            ctx.fillStyle = '#0a4a75'; ctx.fillRect(-W, horizonY, W * 3, H * 2);
-            const focal = W * 0.55;
+
+            // Sky & Ocean gradients
+            const skyG = ctx.createLinearGradient(0, -H, 0, horizonY);
+            skyG.addColorStop(0, '#050e24'); skyG.addColorStop(0.7, '#123363'); skyG.addColorStop(1, '#4ea8de');
+            ctx.fillStyle = skyG; ctx.fillRect(-W, -H, W * 3, horizonY + H);
+
+            const seaG = ctx.createLinearGradient(0, horizonY, 0, H * 2);
+            seaG.addColorStop(0, '#023e8a'); seaG.addColorStop(1, '#03045e');
+            ctx.fillStyle = seaG; ctx.fillRect(-W, horizonY, W * 3, H * 2);
+
+            // Sun in POV
+            ctx.fillStyle = 'rgba(255, 209, 102, 0.35)';
+            ctx.beginPath(); ctx.arc(cx + facing * 140, horizonY - 120, 46, 0, Math.PI * 2); ctx.fill();
+
+            const focal = W * 0.58;
             const project = (wx, wy, depthOffset = 0) => {
               const dx = (wx - jet.x) * facing;
-              if (dx <= 15) return null;
+              if (dx <= 18) return null;
               const scale = focal / dx;
               return { sx: cx + depthOffset * scale, sy: horizonY + (wy - jet.y) * scale, scale, dist: dx };
             };
-            for (const isl of [{ x1: 80, x2: 940, col: '#2d4c2b' }, { x1: 2660, x2: 3520, col: '#2d4c2b' }]) {
-              const p1 = project(facing > 0 ? isl.x1 : isl.x2, 720, -260);
-              const p2 = project(facing > 0 ? isl.x2 : isl.x1, 720, 260);
-              if (p1 || p2) {
-                const near = p1 || { sx: cx - 300, sy: horizonY + 120, scale: 1 };
-                ctx.fillStyle = isl.col;
-                ctx.fillRect(cx - 240 * near.scale, near.sy, 480 * near.scale, 90 * near.scale);
+
+            // 3D Projected Islands + Mountains
+            for (const isl of [{ x1: 80, x2: 940, mx: 450 }, { x1: 2660, x2: 3520, mx: 3100 }]) {
+              const p = project(isl.mx, 720);
+              if (p) {
+                const w = 620 * p.scale, h = 95 * p.scale;
+                ctx.fillStyle = '#1b3556';
+                ctx.beginPath(); ctx.moveTo(p.sx - w * 0.45, p.sy); ctx.lineTo(p.sx, p.sy - h * 1.4); ctx.lineTo(p.sx + w * 0.45, p.sy); ctx.closePath(); ctx.fill();
+                ctx.fillStyle = '#386641';
+                ctx.fillRect(p.sx - w / 2, p.sy, w, 28 * p.scale);
+                ctx.fillStyle = '#2b2d42';
+                ctx.fillRect(p.sx - w * 0.12, p.sy, w * 0.24, 18 * p.scale);
               }
             }
+
+            // 3D Projected HQs
             for (const tn of ['red', 'blue']) {
               const t = state.teams[tn], p = project(t.hqX, 720);
               if (p) {
-                const w = 120 * p.scale, h = 110 * p.scale;
-                ctx.fillStyle = '#242f40'; ctx.fillRect(p.sx - w / 2, p.sy - h, w, h);
-                ctx.strokeStyle = tn === 'red' ? '#ff6b6b' : '#4dabf7'; ctx.lineWidth = 2;
+                const w = 135 * p.scale, h = 115 * p.scale;
+                ctx.fillStyle = '#2a3444'; ctx.fillRect(p.sx - w / 2, p.sy - h, w, h);
+                ctx.strokeStyle = tn === 'red' ? '#ff4d6d' : '#339af0'; ctx.lineWidth = 2;
                 ctx.strokeRect(p.sx - w / 2, p.sy - h, w, h);
-                ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
-                ctx.fillText(`${tn.toUpperCase()} HQ (${Math.round(p.dist)}m)`, p.sx, p.sy - h - 8);
+                ctx.fillStyle = ctx.strokeStyle; ctx.fillRect(p.sx - w * 0.3, p.sy - h * 0.75, w * 0.6, h * 0.15);
+                ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+                ctx.fillText(`${tn.toUpperCase()} HQ [${Math.round(p.dist)}m]`, p.sx, p.sy - h - 10);
               }
             }
+
+            // 3D Projected Fighter Jets
             for (const j of state.jets) {
               if (!j.alive || j.id === jet.id) continue;
               const p = project(j.x, j.y);
               if (p) {
-                const sz = Math.max(8, 36 * p.scale);
-                ctx.strokeStyle = j.team === 'red' ? '#ff5c5c' : '#339af0'; ctx.lineWidth = 2;
-                ctx.strokeRect(p.sx - sz / 2, p.sy - sz / 2, sz, sz);
-                ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(p.sx, p.sy, sz * 0.25, 0, Math.PI * 2); ctx.fill();
+                const sz = Math.max(10, 44 * p.scale);
+                const col = j.team === 'red' ? '#ff4d6d' : '#339af0';
+                ctx.fillStyle = col;
+                ctx.beginPath();
+                ctx.moveTo(p.sx - sz, p.sy); ctx.lineTo(p.sx, p.sy - sz * 0.35);
+                ctx.lineTo(p.sx + sz, p.sy); ctx.lineTo(p.sx, p.sy + sz * 0.2);
+                ctx.closePath(); ctx.fill();
+                ctx.strokeStyle = '#00ff88'; ctx.lineWidth = 1.5;
+                ctx.strokeRect(p.sx - sz * 1.1, p.sy - sz * 0.6, sz * 2.2, sz * 1.2);
               }
             }
+
+            // Projectiles & Explosions in 3D
             let samAlert = false;
             for (const pr of state.projectiles) {
               if (pr.kind === 'sam' && pr.team !== myTeam) samAlert = true;
               const p = project(pr.x, pr.y);
               if (p) {
                 ctx.fillStyle = pr.kind === 'nuke' ? '#ff4d6d' : '#ffe066';
-                ctx.beginPath(); ctx.arc(p.sx, p.sy, Math.max(3, 8 * p.scale), 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(p.sx, p.sy, Math.max(3, 9 * p.scale), 0, Math.PI * 2); ctx.fill();
+              }
+            }
+            for (const ex of state.explosions) {
+              const p = project(ex.x, ex.y);
+              if (p) {
+                ctx.globalAlpha = ex.life / 18;
+                ctx.fillStyle = ex.color;
+                ctx.beginPath(); ctx.arc(p.sx, p.sy, ex.radius * p.scale, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = 1;
               }
             }
             ctx.restore();
-            ctx.strokeStyle = '#1b2638'; ctx.lineWidth = 14;
-            ctx.beginPath(); ctx.moveTo(0, H * 0.3); ctx.lineTo(W * 0.14, 0); ctx.moveTo(W, H * 0.3); ctx.lineTo(W * 0.86, 0); ctx.stroke();
-            ctx.strokeStyle = 'rgba(0, 255, 136, 0.75)'; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.arc(cx, cy, 28, 0, Math.PI * 2); ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(cx - 45, cy); ctx.lineTo(cx - 18, cy); ctx.moveTo(cx + 18, cy); ctx.lineTo(cx + 45, cy); ctx.stroke();
+
+            // Green Fighter HUD Pitch Ladder & Reticle
+            ctx.strokeStyle = 'rgba(0, 255, 136, 0.7)'; ctx.lineWidth = 1.8;
+            ctx.beginPath(); ctx.arc(cx, cy, 30, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(cx - 50, cy); ctx.lineTo(cx - 18, cy); ctx.moveTo(cx + 18, cy); ctx.lineTo(cx + 50, cy); ctx.stroke();
+            for (let k = -2; k <= 2; k++) {
+              if (k === 0) continue;
+              const ly = cy + k * 42 - pitch * 40;
+              ctx.beginPath(); ctx.moveTo(cx - 75, ly); ctx.lineTo(cx - 45, ly); ctx.moveTo(cx + 45, ly); ctx.lineTo(cx + 75, ly); ctx.stroke();
+            }
+
+            // Realistic Fighter Cockpit Frame & Dual MFD Dashboard
+            ctx.strokeStyle = '#111827'; ctx.lineWidth = 18;
+            ctx.beginPath(); ctx.moveTo(0, H * 0.35); ctx.lineTo(W * 0.16, 0); ctx.moveTo(W, H * 0.35); ctx.lineTo(W * 0.84, 0); ctx.stroke();
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(0, H - 64); ctx.lineTo(cx - 120, H - 82); ctx.lineTo(cx + 120, H - 82); ctx.lineTo(W, H - 64); ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+            ctx.strokeStyle = '#334155'; ctx.lineWidth = 3; ctx.stroke();
+
+            // Center Radar MFD on Dashboard
+            ctx.fillStyle = '#022c22'; ctx.fillRect(cx - 70, H - 74, 140, 62);
+            ctx.strokeStyle = '#10b981'; ctx.lineWidth = 1.5; ctx.strokeRect(cx - 70, H - 74, 140, 62);
+            for (const j of state.jets) {
+              if (!j.alive) continue;
+              ctx.fillStyle = j.team === 'red' ? '#ff4d6d' : '#38bdf8';
+              ctx.fillRect(cx - 70 + (j.x / 3600) * 140 - 2, H - 74 + (j.y / 900) * 62 - 2, 4, 4);
+            }
+
             ctx.fillStyle = '#00ff88'; ctx.font = 'bold 13px monospace'; ctx.textAlign = 'left';
-            ctx.fillText(`ALT: ${Math.max(0, Math.round(720 - jet.y))}m`, 22, cy - 20);
-            ctx.fillText(`SPD: ${Math.round(Math.hypot(jet.vx, jet.vy) * 45)}kts`, 22, cy);
-            ctx.fillText(`NUKES: ${jet.nukes}/2`, 22, cy + 20);
+            ctx.fillText(`ALT ${Math.max(0, Math.round(720 - jet.y))}m`, 24, cy - 22);
+            ctx.fillText(`SPD ${Math.round(Math.hypot(jet.vx, jet.vy) * 52)}kts`, 24, cy);
+            ctx.fillText(`NUKES [${jet.nukes}/2]`, 24, cy + 22);
+
             if (samAlert) {
-              ctx.fillStyle = '#ff3b3b'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center';
-              ctx.fillText('⚠ MISSILE LOCK — TAP DODGE! ⚠', cx, 85);
+              ctx.fillStyle = (frame % 10 < 5) ? '#ff2a2a' : '#ffd166';
+              ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center';
+              ctx.fillText('⚠ MISSILE LOCK — TAP DODGE! ⚠', cx, 82);
             }
           }
+
           function render() {
             requestAnimationFrame(render);
+            frame++;
+            if (shake > 0.3) shake *= 0.85; else shake = 0;
+
             if (!state || !myId) return;
             const me = state.players[myId];
             const r = state.teams.red, b = state.teams.blue;
@@ -1153,48 +1506,117 @@ jobs:
             document.getElementById('blueBar').style.width = `${(b.hqHp / b.hqMaxHp) * 100}%`;
             document.getElementById('infoTop').textContent = `Budget: $${state.teams[myTeam].budget}`;
             document.getElementById('shopBudget').textContent = state.teams[myTeam].budget;
+            document.getElementById('killfeed').innerHTML = (state.killfeed || [])
+              .map(k => `<div style="color:${k.color};text-shadow:0 1px 4px #000">${k.text}</div>`).join('');
+
+            // Spawn client trail particles
+            for (const j of state.jets) {
+              if (!j.alive) continue;
+              if (j.hp < 60 && frame % 3 === 0) addParticle(j.x, j.y, (Math.random() - 0.5), -1, 5, 'rgba(148,163,184,0.6)', 24);
+              if (j.dodgeTimer > 0) addParticle(j.x, j.y, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 4, '#ffd166', 16);
+            }
+            for (const pr of state.projectiles) {
+              if (pr.kind !== 'bullet') addParticle(pr.x, pr.y, (Math.random() - 0.5), (Math.random() - 0.5), 4, pr.kind === 'nuke' ? '#ff4d6d' : '#cbd5e1', 15);
+            }
+
             const myJet = me?.jetId ? state.jets.find(j => j.id === me.jetId) : null;
             if (myJet && povEnabled) {
               renderJetCockpitPOV(me, myJet);
             } else {
               if (me) {
                 camX += (Math.max(0, Math.min(3600 - canvas.width, me.x - canvas.width / 2)) - camX) * 0.15;
-                camY += (Math.max(-100, Math.min(900 - canvas.height, me.y - canvas.height * 0.55)) - camY) * 0.15;
+                camY += (Math.max(-120, Math.min(900 - canvas.height, me.y - canvas.height * 0.55)) - camY) * 0.15;
               }
-              ctx.fillStyle = '#0c1c36'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-              ctx.save(); ctx.translate(-camX, -camY);
-              ctx.fillStyle = '#0e4a73'; ctx.fillRect(0, 770, 3600, 300);
-              ctx.fillStyle = '#2d4c2b'; ctx.fillRect(80, 720, 860, 120); ctx.fillRect(2660, 720, 860, 120);
-              for (const tn of ['red', 'blue']) {
-                const t = state.teams[tn];
-                ctx.fillStyle = '#242f40'; ctx.fillRect(t.hqX - 60, 610, 120, 110);
-                ctx.strokeStyle = tn === 'red' ? '#ff6b6b' : '#4dabf7'; ctx.lineWidth = 3;
-                ctx.strokeRect(t.hqX - 60, 610, 120, 110);
-                ctx.fillStyle = '#ffd166'; ctx.fillRect(t.launcherX - 20, 698, 40, 22);
+              // Sunset Military Sky
+              const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+              sky.addColorStop(0, '#09152e'); sky.addColorStop(0.65, '#1d3b6b'); sky.addColorStop(1, '#4ea8de');
+              ctx.fillStyle = sky; ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+              ctx.save();
+              if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+              ctx.translate(-camX, -camY);
+
+              // Glowing Sun & Drifting Clouds
+              ctx.fillStyle = 'rgba(255, 209, 102, 0.22)';
+              ctx.beginPath(); ctx.arc(1800, 260, 120, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+              for (const c of clouds) {
+                c.x = (c.x + c.spd) % 3700;
+                ctx.beginPath(); ctx.ellipse(c.x, c.y, c.w, 24, 0, 0, Math.PI * 2); ctx.fill();
               }
-              for (const j of state.jets) {
-                if (!j.alive) continue;
-                ctx.save(); ctx.translate(j.x, j.y); ctx.rotate(j.angle);
-                ctx.fillStyle = j.team === 'red' ? '#ff5c5c' : '#339af0';
-                ctx.beginPath(); ctx.moveTo(26, 0); ctx.lineTo(-16, -12); ctx.lineTo(-16, 12); ctx.closePath(); ctx.fill();
-                ctx.restore();
+
+              // Animated Ocean
+              const seaGrad = ctx.createLinearGradient(0, 770, 0, 960);
+              seaGrad.addColorStop(0, '#0077b6'); seaGrad.addColorStop(1, '#03045e');
+              ctx.fillStyle = seaGrad; ctx.fillRect(0, 770, 3600, 300);
+              ctx.strokeStyle = 'rgba(144, 224, 239, 0.35)'; ctx.lineWidth = 2;
+              for (let wx = 0; wx < 3600; wx += 90) {
+                const wy = 776 + Math.sin(frame * 0.08 + wx * 0.03) * 3;
+                ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(wx + 45, wy); ctx.stroke();
               }
-              for (const p of Object.values(state.players)) {
-                if (!p.alive || p.jetId) continue;
-                if (p.parachute) { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y - 20, 16, Math.PI, 0); ctx.stroke(); }
-                ctx.fillStyle = p.team === 'red' ? '#ff8787' : '#74c0fc';
-                ctx.fillRect(p.x - 7, p.y - 14, 14, 28);
+
+              drawIsland(80, 940, true);
+              drawIsland(2660, 3520, false);
+              drawHQ(state.teams.red, 'red');
+              drawHQ(state.teams.blue, 'blue');
+
+              // Particles
+              for (let i = particles.length - 1; i >= 0; i--) {
+                const pt = particles[i];
+                pt.x += pt.vx; pt.y += pt.vy; pt.life--;
+                if (pt.life <= 0) { particles.splice(i, 1); continue; }
+                ctx.globalAlpha = pt.life / pt.max;
+                ctx.fillStyle = pt.color;
+                ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
               }
+              ctx.globalAlpha = 1;
+
+              for (const j of state.jets) if (j.alive) drawJetSide(j);
+              for (const p of Object.values(state.players)) if (p.alive && !p.jetId) drawSoldier(p);
+
               for (const pr of state.projectiles) {
-                ctx.fillStyle = pr.kind === 'nuke' ? '#ff4d6d' : '#ffe066';
-                ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.kind === 'nuke' ? 8 : 4, 0, Math.PI * 2); ctx.fill();
+                if (pr.kind === 'bullet') {
+                  ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2.5;
+                  ctx.beginPath(); ctx.moveTo(pr.x, pr.y); ctx.lineTo(pr.x - (pr.vx || 4) * 0.7, pr.y - (pr.vy || 0) * 0.7); ctx.stroke();
+                } else if (pr.kind === 'nuke') {
+                  ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.ellipse(pr.x, pr.y, 11, 6, 0.3, 0, Math.PI * 2); ctx.fill();
+                  ctx.fillStyle = '#ff4d6d'; ctx.beginPath(); ctx.arc(pr.x + 5, pr.y + 2, 4, 0, Math.PI * 2); ctx.fill();
+                } else {
+                  ctx.fillStyle = pr.kind === 'sam' ? '#00f0ff' : '#ff9f1c';
+                  ctx.beginPath(); ctx.arc(pr.x, pr.y, 6, 0, Math.PI * 2); ctx.fill();
+                }
+              }
+
+              for (const ex of state.explosions) {
+                const prog = 1 - ex.life / 18;
+                ctx.globalAlpha = ex.life / 18;
+                ctx.fillStyle = '#ffbe0b';
+                ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.radius * (0.4 + prog * 0.7), 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = ex.color; ctx.lineWidth = 4;
+                ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.radius * (0.5 + prog * 0.9), 0, Math.PI * 2); ctx.stroke();
+                ctx.globalAlpha = 1;
               }
               ctx.restore();
             }
+
+            // Tactical Minimap (Top-Center below HUD)
+            const mmW = 200, mmH = 44, mmX = canvas.width / 2 - mmW / 2, mmY = 66;
+            ctx.fillStyle = 'rgba(5, 10, 20, 0.72)'; ctx.fillRect(mmX, mmY, mmW, mmH);
+            ctx.strokeStyle = 'rgba(0,240,255,0.4)'; ctx.lineWidth = 1; ctx.strokeRect(mmX, mmY, mmW, mmH);
+            const sx = mmW / 3600, sy = mmH / 900;
+            ctx.fillStyle = '#386641'; ctx.fillRect(mmX + 80 * sx, mmY + 720 * sy, 860 * sx, 8); ctx.fillRect(mmX + 2660 * sx, mmY + 720 * sy, 860 * sx, 8);
+            for (const j of state.jets) if (j.alive) {
+              ctx.fillStyle = j.team === 'red' ? '#ff4d6d' : '#38bdf8';
+              ctx.fillRect(mmX + j.x * sx - 2, mmY + j.y * sy - 2, 4, 4);
+            }
+            for (const pr of state.projectiles) if (pr.kind !== 'bullet') {
+              ctx.fillStyle = '#ffd166'; ctx.fillRect(mmX + pr.x * sx - 1.5, mmY + pr.y * sy - 1.5, 3, 3);
+            }
+
             if (state.winner) {
-              ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-              ctx.fillStyle = '#ffd166'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center';
-              ctx.fillText(`${state.winner.toUpperCase()} WINS!`, canvas.width / 2, canvas.height / 2);
+              ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.fillStyle = '#ffd166'; ctx.font = 'bold 38px sans-serif'; ctx.textAlign = 'center';
+              ctx.fillText(`${state.winner.toUpperCase()} TEAM VICTORY!`, canvas.width / 2, canvas.height / 2);
             }
           }
           render();
