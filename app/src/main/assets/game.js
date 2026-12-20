@@ -31,10 +31,15 @@ var ws = null, myId = null, myTeam = 'red', state = null, povEnabled = true;
 var slot = 1, moveX = 0, moveY = 0, jump = false, firing = false, altFiring = false, myYaw = 0, myPitch = 0;
 var jetMeshes = {}, playerMeshes = {}, projMeshes = [], debrisMeshes = [], expMeshes = [];
 
-function connectWS(hostIp, freeRun) {
-  var ip = hostIp || location.hostname || '127.0.0.1';
+function connectWS(hostIp, freeRun, attempt) {
+  attempt = attempt || 1;
+  var ip = hostIp || '127.0.0.1';
+  document.getElementById('hostInfo').textContent = 'Connecting to ' + ip + ' (try ' + attempt + ')...';
+  try { if (ws) ws.close(); } catch (e) {}
   ws = new WebSocket('ws://' + ip + ':3000');
+  var opened = false;
   ws.onopen = function() {
+    opened = true;
     ws.send(JSON.stringify({
       type: 'join', freeRun: !!freeRun,
       name: document.getElementById('nameInput').value.trim() || 'Shamil. P',
@@ -56,22 +61,34 @@ function connectWS(hostIp, freeRun) {
       if ((state.explosions ? state.explosions.length : 0) > prevE) sfx(100, 24, 0.45, 'sawtooth', 0.15);
     }
   };
-  ws.onerror = function() { alert('Cannot connect to Wi-Fi Host at ' + ip + ':3000'); };
+  ws.onerror = function() {
+    if (!opened && attempt < 5) {
+      setTimeout(function() { connectWS(ip, freeRun, attempt + 1); }, 450);
+    } else if (!opened) {
+      document.getElementById('hostInfo').textContent = 'Failed to connect to ' + ip + ':3000';
+    }
+  };
 }
 
 document.getElementById('freeRunBtn').onclick = function() {
-  initAudio(); var ip = window.AndroidBridge ? window.AndroidBridge.startHostServer() : '127.0.0.1';
-  setTimeout(function() { connectWS(ip, true); }, 250);
+  initAudio();
+  document.getElementById('hostInfo').textContent = 'Starting Solo Free Run server...';
+  try { if (window.AndroidBridge) window.AndroidBridge.startHostServer(); } catch (e) {}
+  setTimeout(function() { connectWS('127.0.0.1', true, 1); }, 350);
 };
 document.getElementById('hostBtn').onclick = function() {
-  initAudio(); var ip = window.AndroidBridge ? window.AndroidBridge.startHostServer() : '127.0.0.1';
-  document.getElementById('hostInfo').textContent = 'Hosting on Wi-Fi IP: ' + ip;
-  document.getElementById('ipTag').textContent = 'Host IP: ' + ip;
-  setTimeout(function() { connectWS(ip, false); }, 250);
+  initAudio();
+  var wifiIp = '127.0.0.1';
+  try { if (window.AndroidBridge) wifiIp = window.AndroidBridge.startHostServer(); } catch (e) {}
+  document.getElementById('hostInfo').textContent = 'Hosting! Friends enter IP: ' + wifiIp;
+  document.getElementById('ipTag').textContent = 'Host IP: ' + wifiIp;
+  setTimeout(function() { connectWS('127.0.0.1', false, 1); }, 350);
 };
 document.getElementById('joinBtn').onclick = function() {
-  initAudio(); var ip = document.getElementById('ipInput').value.trim();
-  if (!ip) return alert('Enter Host Wi-Fi IP!'); connectWS(ip, false);
+  initAudio();
+  var ip = document.getElementById('ipInput').value.trim();
+  if (!ip) return alert('Enter Host Wi-Fi IP!');
+  connectWS(ip, false, 1);
 };
 function sendAction(action, extra) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(Object.assign({ type: 'action', action: action }, extra || {})));
@@ -162,12 +179,14 @@ var tick = 0;
 function animate() {
   requestAnimationFrame(animate); tick++;
   waterBump.offset.x += 0.0012; waterBump.offset.y += 0.0008;
-  var pos = oceanGeo.attributes.position;
-  for (var i = 0; i < pos.count; i++) {
-    var wx = pos.getX(i), wz = pos.getZ(i);
-    pos.setY(i, Math.sin(wx * 0.02 + tick * 0.05) * 1.3 + Math.cos(wz * 0.025 + tick * 0.04) * 1.1);
+  if (tick % 2 === 0) {
+    var pos = oceanGeo.attributes.position;
+    for (var i = 0; i < pos.count; i++) {
+      var wx = pos.getX(i), wz = pos.getZ(i);
+      pos.setY(i, Math.sin(wx * 0.02 + tick * 0.05) * 1.3 + Math.cos(wz * 0.025 + tick * 0.04) * 1.1);
+    }
+    pos.needsUpdate = true;
   }
-  pos.needsUpdate = true;
   hqRadars.forEach(function(r) { r.rotation.y += 0.05; });
   clouds.forEach(function(c) { c.position.x += 0.3; if (c.position.x > 2200) c.position.x = -2200; });
 
@@ -226,7 +245,7 @@ function animate() {
   }
 
   while (expMeshes.length < state.explosions.length) {
-    var em = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffbe0b, transparent: true }));
+    var em = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffbe0b, transparent: true }));
     scene.add(em); expMeshes.push(em);
   }
   for (var i = 0; i < expMeshes.length; i++) {
