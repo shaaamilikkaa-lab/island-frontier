@@ -53,7 +53,6 @@
   <div class="row"><button id="creditsBtn">CREDITS</button></div>
   <p id="hostInfo" style="font-size:12px;color:#38ef7d;margin-top:6px"></p>
 </div>
-
 <div id="creditsModal" class="hidden">
   <h2 style="color:#ffd166;margin-bottom:10px">CREDITS</h2>
   <p style="font-size:14px;color:#9cb3d9;margin-bottom:6px">Game Creator &amp; Lead Designer:</p>
@@ -61,7 +60,6 @@
   <p style="font-size:12px;color:#9cb3d9;margin-bottom:14px">Island Frontier 3D v4.0 — Realistic PBR Edition</p>
   <button id="closeCredits">Close</button>
 </div>
-
 <div id="hud" class="hidden">
   <div class="hud-box"><div style="color:#ff6b6b;font-weight:800">RED HQ <span id="redHp">2000</span></div><div class="bar-bg"><div id="redBar" class="bar-fill" style="background:#ff4d6d;width:100%"></div></div></div>
   <div class="hud-box" style="text-align:center">
@@ -73,9 +71,7 @@
   </div>
   <div class="hud-box"><div style="color:#4dabf7;font-weight:800">BLUE HQ <span id="blueHp">2000</span></div><div class="bar-bg"><div id="blueBar" class="bar-fill" style="background:#339af0;width:100%"></div></div></div>
 </div>
-
 <div id="killfeed"></div>
-
 <div id="shopModal" class="hidden">
   <h3 style="color:#00f0ff;margin-bottom:6px">HQ Security Upgrades</h3>
   <p style="font-size:12px;color:#ffd166;margin-bottom:8px">Budget: $<span id="shopBudget">0</span></p>
@@ -85,7 +81,6 @@
   <button class="shop-btn" data-up="repair"><span>🔧 Repair Nanobots</span><span>$350</span></button>
   <button id="closeShop" style="width:100%;margin-top:6px">Close</button>
 </div>
-
 <div id="touchUI" class="hidden">
   <div id="lookZone"></div>
   <div id="stickZone"><div id="stickKnob"></div></div>
@@ -99,100 +94,29 @@
     <button class="tbtn fire" id="btnFire" style="grid-column: span 3;">FIRE WEAPON</button>
   </div>
 </div>
-
 <canvas id="glCanvas"></canvas>
 <canvas id="hudOverlay"></canvas>
-
-<script src="three.min.js"></script>
 <script>
-const CREATOR_NAME = "Shamil. P";
-document.getElementById('creatorDisplay').textContent = CREATOR_NAME;
-document.getElementById('creditsBtn').onclick = () => document.getElementById('creditsModal').classList.remove('hidden');
-document.getElementById('closeCredits').onclick = () => document.getElementById('creditsModal').classList.add('hidden');
-
-const AudioCtx = window.AudioContext || window.webkitAudioContext;
-let actx = null, engineOsc = null, engineGain = null;
-function initAudio() {
-  try {
-    if (!actx) {
-      actx = new AudioCtx(); engineOsc = actx.createOscillator(); engineGain = actx.createGain();
-      engineOsc.type = 'sawtooth'; engineOsc.frequency.value = 60; engineGain.gain.value = 0;
-      engineOsc.connect(engineGain); engineGain.connect(actx.destination); engineOsc.start();
-    }
-    if (actx.state === 'suspended') actx.resume();
-  } catch {}
-}
-function sfx(f1, f2, dur, type = 'sawtooth', vol = 0.08) {
-  try {
-    initAudio(); const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.setValueAtTime(f1, actx.currentTime);
-    o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), actx.currentTime + dur);
-    g.gain.setValueAtTime(vol, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
-    o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
-  } catch {}
-}
-
-function makeTex(size, drawFn, rx = 1, ry = 1) {
-  const c = document.createElement('canvas'); c.width = size; c.height = size;
-  drawFn(c.getContext('2d'), size);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
-  return t;
-}
-const grassTex = makeTex(256, (c, s) => { c.fillStyle='#3b6133'; c.fillRect(0,0,s,s); for(let i=0;i<2400;i++){c.fillStyle=Math.random()>0.5?'#2d4c26':'#4f7a42';c.fillRect(Math.random()*s,Math.random()*s,3,3);} }, 10, 10);
-const sandTex = makeTex(256, (c, s) => { c.fillStyle='#c8aa76'; c.fillRect(0,0,s,s); for(let i=0;i<1800;i++){c.fillStyle=Math.random()>0.5?'#b3925d':'#dec492';c.fillRect(Math.random()*s,Math.random()*s,2,2);} }, 12, 2);
-const asphaltTex = makeTex(256, (c, s) => { c.fillStyle='#282c34'; c.fillRect(0,0,s,s); for(let i=0;i<2200;i++){const v=30+Math.floor(Math.random()*25);c.fillStyle=`rgb(${v},${v},${v+4})`;c.fillRect(Math.random()*s,Math.random()*s,2,2);} }, 6, 4);
-const concreteTex = makeTex(256, (c, s) => {
-  c.fillStyle='#4f5a66'; c.fillRect(0,0,s,s);
-  for(let i=0;i<1500;i++){const v=65+Math.floor(Math.random()*30);c.fillStyle=`rgb(${v},${v+4},${v+8})`;c.fillRect(Math.random()*s,Math.random()*s,2,2);}
-  c.strokeStyle='#333b44'; c.lineWidth=3;
-  for(let p=0;p<s;p+=64){c.beginPath();c.moveTo(0,p);c.lineTo(s,p);c.stroke();c.beginPath();c.moveTo(p,0);c.lineTo(p,s);c.stroke();}
-}, 2, 2);
-const metalTex = makeTex(256, (c, s) => {
-  c.fillStyle='#8b95a5'; c.fillRect(0,0,s,s); c.strokeStyle='#5a6370'; c.lineWidth=2;
-  c.strokeRect(4,4,s-8,s/2-6); c.strokeRect(4,s/2+2,s-8,s/2-6);
-  c.fillStyle='#b4becb'; for(let i=12;i<s;i+=24){c.fillRect(i,10,2,2);c.fillRect(i,s-12,2,2);}
-}, 2, 2);
-const waterBump = makeTex(256, (c, s) => { c.fillStyle='#808080';c.fillRect(0,0,s,s); for(let i=0;i<900;i++){const v=90+Math.floor(Math.random()*80);c.fillStyle=`rgb(${v},${v},${v})`;c.fillRect(Math.random()*s,Math.random()*s,14,3);} }, 22, 14);
-
-const glCanvas = document.getElementById('glCanvas'), hudCanvas = document.getElementById('hudOverlay'), hctx = hudCanvas.getContext('2d');
-const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
-
-const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x8ecae6, 0.00038);
-const skyCanvas = document.createElement('canvas'); skyCanvas.width = 16; skyCanvas.height = 256;
-const sctx = skyCanvas.getContext('2d'), sg = sctx.createLinearGradient(0,0,0,256);
-sg.addColorStop(0,'#0a1f44'); sg.addColorStop(0.45,'#2b6cb0'); sg.addColorStop(0.55,'#f6ad55'); sg.addColorStop(1,'#0c2d48');
-sctx.fillStyle = sg; sctx.fillRect(0,0,16,256);
-const skyTex = new THREE.CanvasTexture(skyCanvas);
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(3200,24,16), new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide })));
-
-const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene();
-envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100,12,8), new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide })));
-scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-
-const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.5, 4500);
-function onResize() {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
-  hudCanvas.width = window.innerWidth; hudCanvas.height = window.innerHeight;
-}
-window.addEventListener('resize', onResize); onResize();
-
-scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e3a5f, 0.65));
-const sun = new THREE.DirectionalLight(0xffe8b8, 1.85);
-sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.near = 50; sun.shadow.camera.far = 1800;
-sun.shadow.camera.left = -450; sun.shadow.camera.right = 450; sun.shadow.camera.top = 450; sun.shadow.camera.bottom = -450;
-scene.add(sun); scene.add(sun.target);
-
-const oceanGeo = new THREE.PlaneGeometry(5200, 2800, 56, 32); oceanGeo.rotateX(-Math.PI / 2);
-const ocean = new THREE.Mesh(oceanGeo, new THREE.MeshStandardMaterial({ color: 0x054a6e, roughness: 0.16, metalness: 0.45, bumpMap: waterBump, bumpScale: 1.8 }));
-ocean.receiveShadow = true; scene.add(ocean);
-
-const hqRadars = [], hqTurrets = [], hqShields = [];
-function buildIsland(cx, isRed) {
-  const grp = new THREE.Group();
-  const cliff = new THREE.Mesh(new THREE.Cylinder
+window.onerror = function(m, u, l) {
+  document.getElementById('hostInfo').textContent = 'ERR L' + l + ': ' + m;
+};
+document.getElementById('creditsBtn').onclick = function() {
+  document.getElementById('creditsModal').classList.remove('hidden');
+};
+document.getElementById('closeCredits').onclick = function() {
+  document.getElementById('creditsModal').classList.add('hidden');
+};
+</script>
+<script src="three.min.js"></script>
+<script src="world.js"></script>
+<script src="game.js"></script>
+<script>
+setTimeout(function() {
+  var el = document.getElementById('hostInfo');
+  if (!el.textContent) {
+    el.textContent = '3D:' + (!!window.THREE) + ' W:' + (!!window.scene) + ' G:' + (typeof connectWS === 'function');
+  }
+}, 400);
+</script>
+</body>
+</html>
