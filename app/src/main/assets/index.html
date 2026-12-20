@@ -3,120 +3,117 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Island Frontier 3D — By Shamil. P</title>
+  <title>Quick Drive WLAN — By Shamil. P</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-    body { background: #060c18; color: #eef6ff; font-family: system-ui, sans-serif; overflow: hidden; touch-action: none; }
+    body { background: #050811; color: #eef6ff; font-family: system-ui, sans-serif; overflow: hidden; touch-action: none; }
     #glCanvas { display: block; width: 100vw; height: 100vh; }
     #hudOverlay { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-    .modal { position: fixed; inset: 0; background: linear-gradient(180deg, #0b1b36 0%, #1c3d6e 50%, #071021 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 30; padding: 18px; text-align: center; }
+    .modal { position: fixed; inset: 0; background: linear-gradient(160deg, #0b132b 0%, #1c2541 55%, #090d1a 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 30; padding: 16px; text-align: center; }
     .hidden { display: none !important; }
-    h1 { font-size: 32px; color: #ffd166; text-shadow: 0 3px 16px rgba(255,159,28,0.6); margin-bottom: 4px; letter-spacing: 2px; }
+    h1 { font-size: 34px; color: #ffbe0b; text-shadow: 0 4px 20px rgba(255,190,11,0.5); letter-spacing: 2px; margin-bottom: 4px; }
     .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 6px 0; }
-    input, select, button { font-size: 13px; padding: 9px 13px; border-radius: 8px; border: 1px solid #3c5f99; background: rgba(13,25,48,0.92); color: #fff; }
-    .btn-free { background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 800; }
+    input, select, button { font-size: 13px; padding: 9px 13px; border-radius: 8px; border: 1px solid #3a506b; background: rgba(11,19,43,0.92); color: #fff; }
+    .btn-solo { background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 800; }
     .btn-host { background: linear-gradient(135deg, #00b4d8, #0077b6); border: none; font-weight: 800; }
-    .btn-join { background: linear-gradient(135deg, #ff6b6b, #ff9f1c); border: none; font-weight: 800; }
-    #hud { position: fixed; top: 8px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; z-index: 12; font-size: 11px; }
-    .hud-box { background: rgba(6,12,24,0.75); border: 1px solid rgba(0,240,255,0.32); border-radius: 8px; padding: 5px 10px; pointer-events: auto; }
-    .bar-bg { width: 118px; height: 7px; background: #1c2538; border-radius: 4px; overflow: hidden; margin-top: 3px; }
-    .bar-fill { height: 100%; transition: width 0.15s; }
-    #touchUI { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
-    #lookZone { position: fixed; top: 60px; right: 0; bottom: 0; left: 36%; pointer-events: auto; }
-    #stickZone { position: fixed; bottom: 18px; left: 18px; width: 118px; height: 118px; border-radius: 50%; background: rgba(10,20,40,0.42); border: 2px solid rgba(0,240,255,0.45); pointer-events: auto; z-index: 18; }
-    #stickKnob { position: absolute; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle, #8ceeff, #0096c7); top: 34px; left: 34px; }
-    #actionBtns { position: fixed; bottom: 14px; right: 14px; z-index: 18; display: grid; grid-template-columns: repeat(3, 66px); gap: 7px; pointer-events: auto; }
-    .tbtn { height: 44px; border-radius: 10px; font-size: 11px; font-weight: 800; background: rgba(15, 28, 54, 0.82); border: 1px solid rgba(0,240,255,0.45); color: #d8f3ff; }
-    .tbtn.fire { background: linear-gradient(135deg, #e63946, #ff4d6d); border-color: #ff8fa3; }
-    .tbtn.nuke { background: linear-gradient(135deg, #f77f00, #fcbf49); border-color: #ffd166; color: #1d1200; }
-    #shopModal, #creditsModal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(10, 18, 36, 0.96); border: 2px solid #00f0ff; border-radius: 12px; padding: 16px 20px; width: 320px; z-index: 40; text-align: center; }
-    .shop-btn { display: flex; justify-content: space-between; width: 100%; margin: 6px 0; padding: 9px; font-size: 13px; }
-    #killfeed { position: fixed; top: 64px; right: 12px; text-align: right; font-size: 11px; font-weight: 700; pointer-events: none; z-index: 12; }
+    .btn-join { background: linear-gradient(135deg, #ff595e, #ff924c); border: none; font-weight: 800; }
+    #hud { position: fixed; top: 8px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 12; font-size: 11px; }
+    .hud-box { background: rgba(5, 10, 22, 0.78); border: 1px solid rgba(255, 190, 11, 0.35); border-radius: 8px; padding: 6px 10px; pointer-events: auto; }
+    #speedVal { font-size: 24px; font-weight: 900; color: #ffbe0b; line-height: 1; }
+    #nitroBg { width: 110px; height: 7px; background: #1e293b; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+    #nitroFill { height: 100%; background: linear-gradient(90deg, #00f0ff, #38ef7d); width: 100%; }
+    #driveUI, #prankUI { position: fixed; inset: 0; pointer-events: none; z-index: 18; }
+    #steerPad { position: fixed; bottom: 16px; left: 16px; display: flex; gap: 10px; pointer-events: auto; }
+    .steerBtn { width: 82px; height: 72px; border-radius: 14px; font-size: 26px; font-weight: 900; background: rgba(15, 23, 42, 0.72); border: 2px solid rgba(255, 255, 255, 0.3); color: #fff; }
+    #pedalPad { position: fixed; bottom: 16px; right: 16px; display: flex; gap: 8px; align-items: flex-end; pointer-events: auto; }
+    .pedalBtn { width: 72px; height: 72px; border-radius: 14px; font-size: 12px; font-weight: 900; border: 2px solid rgba(255,255,255,0.35); color: #fff; }
+    .gas { height: 86px; background: linear-gradient(180deg, #10b981, #047857); }
+    .brake { height: 64px; background: linear-gradient(180deg, #ef4444, #991b1b); }
+    .nitro { height: 74px; background: linear-gradient(180deg, #00b4d8, #03045e); border-color: #00f0ff; }
+    #prankBar { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: auto; }
+    .prankBtn { padding: 14px 16px; border-radius: 12px; font-size: 13px; font-weight: 800; background: rgba(15, 23, 42, 0.9); border: 2px solid #00f0ff; color: #fff; }
+    #creditsModal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(10, 18, 36, 0.97); border: 2px solid #ffbe0b; border-radius: 12px; padding: 18px 24px; width: 300px; z-index: 40; text-align: center; }
   </style>
 </head>
 <body>
 <div id="lobby" class="modal">
-  <h1>ISLAND FRONTIER 3D</h1>
-  <p style="font-size:12px;color:#8ceeff;margin-bottom:8px">Created by <b>Shamil. P</b> • Realistic PBR 3D • WLAN &amp; Free Run</p>
+  <h1>QUICK DRIVE WLAN</h1>
+  <p style="font-size:12px;color:#8ceeff;margin-bottom:8px">Created by <b>Shamil. P</b> • Highway Traffic Weaving • 2–4 Players Wi-Fi</p>
   <div class="row">
-    <input id="nameInput" placeholder="Callsign" maxlength="14" value="Shamil. P" />
-    <select id="teamSelect"><option value="auto">Auto Team</option><option value="red">Red Island</option><option value="blue">Blue Island</option></select>
+    <input id="nameInput" placeholder="Driver Name" maxlength="14" value="Shamil. P" />
+    <select id="trackSelect">
+      <option value="1">Sunset Coast (5km)</option>
+      <option value="2">Night Neon Highway (5km)</option>
+      <option value="3">Endless Rush</option>
+    </select>
   </div>
   <div class="row">
-    <button class="btn-free" id="freeRunBtn">FREE RUN (SOLO + AI JETS)</button>
-    <button class="btn-host" id="hostBtn">HOST WI-FI MATCH</button>
+    <button class="btn-solo" id="soloBtn">SOLO DRIVE</button>
+    <button class="btn-host" id="hostBtn">HOST WI-FI (2-4 PLAYERS)</button>
   </div>
   <div class="row">
-    <input id="ipInput" placeholder="Host Wi-Fi IP (e.g. 192.168.1.5)" />
+    <input id="ipInput" placeholder="Host Wi-Fi IP (e.g. 192.168.43.1)" />
     <button class="btn-join" id="joinBtn">JOIN MATCH</button>
   </div>
   <div class="row"><button id="creditsBtn">CREDITS</button></div>
   <p id="hostInfo" style="font-size:12px;color:#38ef7d;margin-top:6px"></p>
 </div>
+
 <div id="creditsModal" class="hidden">
-  <h2 style="color:#ffd166;margin-bottom:10px">CREDITS</h2>
+  <h2 style="color:#ffbe0b;margin-bottom:10px">CREDITS</h2>
   <p style="font-size:14px;color:#9cb3d9;margin-bottom:6px">Game Creator &amp; Lead Designer:</p>
-  <p id="creatorDisplay" style="font-size:24px;font-weight:800;color:#00f0ff;margin-bottom:14px"></p>
-  <p style="font-size:12px;color:#9cb3d9;margin-bottom:14px">Island Frontier 3D v4.0 — Realistic PBR Edition</p>
+  <p style="font-size:24px;font-weight:800;color:#00f0ff;margin-bottom:14px">Shamil. P</p>
+  <p style="font-size:12px;color:#9cb3d9;margin-bottom:14px">Quick Drive WLAN — Android 3D Edition</p>
   <button id="closeCredits">Close</button>
 </div>
+
 <div id="hud" class="hidden">
-  <div class="hud-box"><div style="color:#ff6b6b;font-weight:800">RED HQ <span id="redHp">2000</span></div><div class="bar-bg"><div id="redBar" class="bar-fill" style="background:#ff4d6d;width:100%"></div></div></div>
+  <div class="hud-box" id="standings">Drivers: 1</div>
   <div class="hud-box" style="text-align:center">
-    <div id="infoTop" style="color:#ffd166;font-weight:800">Budget: $1200</div>
-    <div id="ipTag" style="font-size:10px;color:#8ceeff"></div>
-    <button id="shopBtn" style="padding:3px 8px;font-size:11px;margin-top:3px">HQ Upgrades</button>
-    <button id="povBtn" style="padding:3px 8px;font-size:11px;margin-top:3px">POV: ON</button>
-    <button id="resetBtn" class="hidden" style="padding:3px 8px;font-size:11px;margin-top:3px;background:#059669">Reset</button>
+    <div id="raceStatus" style="font-weight:800;color:#00f0ff">RACING</div>
+    <div id="ipTag" style="font-size:10px;color:#ffd166"></div>
+    <button id="camBtn" style="padding:3px 8px;font-size:11px;margin-top:3px">CAM: COCKPIT</button>
+    <button id="restartBtn" style="padding:3px 8px;font-size:11px;margin-top:3px;background:#059669">NEW RACE</button>
   </div>
-  <div class="hud-box"><div style="color:#4dabf7;font-weight:800">BLUE HQ <span id="blueHp">2000</span></div><div class="bar-bg"><div id="blueBar" class="bar-fill" style="background:#339af0;width:100%"></div></div></div>
-</div>
-<div id="killfeed"></div>
-<div id="shopModal" class="hidden">
-  <h3 style="color:#00f0ff;margin-bottom:6px">HQ Security Upgrades</h3>
-  <p style="font-size:12px;color:#ffd166;margin-bottom:8px">Budget: $<span id="shopBudget">0</span></p>
-  <button class="shop-btn" data-up="armor"><span>🛡 Bunker Armor (+400 HP)</span><span>$300</span></button>
-  <button class="shop-btn" data-up="flak"><span>🔫 Auto-AA Flak Turret</span><span>$400</span></button>
-  <button class="shop-btn" data-up="ciws"><span>🚀 CIWS Missile Shield</span><span>$450</span></button>
-  <button class="shop-btn" data-up="repair"><span>🔧 Repair Nanobots</span><span>$350</span></button>
-  <button id="closeShop" style="width:100%;margin-top:6px">Close</button>
-</div>
-<div id="touchUI" class="hidden">
-  <div id="lookZone"></div>
-  <div id="stickZone"><div id="stickKnob"></div></div>
-  <div id="actionBtns">
-    <button class="tbtn" id="btnJump">JUMP</button>
-    <button class="tbtn" id="btnInteract">JET / E</button>
-    <button class="tbtn" id="btnChute">CHUTE</button>
-    <button class="tbtn" id="btnDodge">DODGE</button>
-    <button class="tbtn" id="btnSlot">GUN [1]</button>
-    <button class="tbtn nuke" id="btnNuke">NUKE/CRUISE</button>
-    <button class="tbtn fire" id="btnFire" style="grid-column: span 3;">FIRE WEAPON</button>
+  <div class="hud-box" style="text-align:right">
+    <div><span id="speedVal">0</span> <span style="font-size:11px">KM/H</span></div>
+    <div id="distVal" style="font-size:11px;color:#8ceeff">0 / 5000m</div>
+    <div id="nitroBg"><div id="nitroFill"></div></div>
   </div>
 </div>
+
+<div id="driveUI" class="hidden">
+  <div id="steerPad">
+    <button class="steerBtn" id="btnLeft">◀</button>
+    <button class="steerBtn" id="btnRight">▶</button>
+  </div>
+  <div id="pedalPad">
+    <button class="pedalBtn brake" id="btnBrake">BRAKE</button>
+    <button class="pedalBtn nitro" id="btnNitro">NITRO</button>
+    <button class="pedalBtn gas" id="btnGas">GAS</button>
+  </div>
+</div>
+
+<div id="prankUI" class="hidden">
+  <div style="position:fixed;top:65px;left:50%;transform:translateX(-50%);background:rgba(220,38,38,0.85);padding:6px 14px;border-radius:8px;font-weight:800;font-size:13px" id="specLabel">CRASHED! Riding Passenger</div>
+  <div id="prankBar">
+    <button class="prankBtn" id="btnHonk">📣 HONK</button>
+    <button class="prankBtn" id="btnFlash">💡 FLASH</button>
+    <button class="prankBtn" id="btnWasher">💦 WASHER</button>
+    <button class="prankBtn" id="btnNextSpec">👁 NEXT</button>
+  </div>
+</div>
+
 <canvas id="glCanvas"></canvas>
 <canvas id="hudOverlay"></canvas>
+
 <script>
-window.onerror = function(m, u, l) {
-  document.getElementById('hostInfo').textContent = 'ERR L' + l + ': ' + m;
-};
-document.getElementById('creditsBtn').onclick = function() {
-  document.getElementById('creditsModal').classList.remove('hidden');
-};
-document.getElementById('closeCredits').onclick = function() {
-  document.getElementById('creditsModal').classList.add('hidden');
-};
+window.onerror = function(m, u, l) { document.getElementById('hostInfo').textContent = 'ERR L' + l + ': ' + m; };
+document.getElementById('creditsBtn').onclick = function() { document.getElementById('creditsModal').classList.remove('hidden'); };
+document.getElementById('closeCredits').onclick = function() { document.getElementById('creditsModal').classList.add('hidden'); };
 </script>
 <script src="three.min.js"></script>
 <script src="world.js"></script>
 <script src="game.js"></script>
-<script>
-setTimeout(function() {
-  var el = document.getElementById('hostInfo');
-  if (!el.textContent) {
-    el.textContent = '3D:' + (!!window.THREE) + ' W:' + (!!window.scene) + ' G:' + (typeof connectWS === 'function');
-  }
-}, 400);
-</script>
 </body>
 </html>
